@@ -1,6 +1,7 @@
 ---
 # The end of a step (demo_step): its record completed, with what to show the audience (demo_show,
-# also in show-now.md and the output), its evidence and its lines from Ansible's log.
+# also in show-now.md and the output), its evidence and its lines from Ansible's log, then the run's
+# report so far.
 - name: End a step
   hosts: localhost
   gather_facts: false
@@ -42,3 +43,6 @@
     - name: Say what to show
       ansible.builtin.debug:
         msg: "Show now: {{ demo_show }}"
+
+- name: Write the run's report so far
+  ansible.builtin.import_playbook: ../report.yml

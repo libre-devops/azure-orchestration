@@ -3,8 +3,9 @@
 # step records (did the step complete, and its evidence), with each failed step's failing tasks and
 # the path to its whole log, and in CI the workflow's jobs (DEMO_CI_JOBS), so a job that failed
 # outside a step shows too. Written by libre_devops.test_results_report into the run's report
-# directory (HTML, Markdown, JSON and JUnit) and, in GitHub Actions, the job's summary. Step 7
-# writes it, after a failure too; just report writes it again.
+# directory (HTML, Markdown, JSON and JUnit) and, in GitHub Actions, the job's summary. Every step
+# rewrites it at its end, failed or not, so it always says what has happened so far; just report
+# writes it again.
 - name: Write the scenario's report
   hosts: localhost
   gather_facts: false

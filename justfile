@@ -139,7 +139,7 @@ step-5:
 step-6:
     {{ demo_playbook }} {{ demo_ansible }}/steps/step-6.yml -e "demo_release_confirm=${DEMO_RELEASE_CONFIRM:-}" || {{ just_executable() }} _failed step-6
 
-# 7. Remove the test VM, its Katello host record and its certificate, and write the run's report. The standing infrastructure stays.
+# 7. Remove the test VM, its Katello host record and its certificate. The standing infrastructure stays.
 step-7:
     {{ demo_playbook }} {{ demo_ansible }}/steps/step-7.yml || {{ just_executable() }} _failed step-7
 

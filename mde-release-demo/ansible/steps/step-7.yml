@@ -18,7 +18,4 @@
     demo_step: step-7
     demo_show: >-
       the test VM gone from {{ 'libvirt' if demo_target == 'local' else 'the resource group' }}, Katello's Hosts and the OpenVox
-      server's certificates; then the run's report
-
-- name: Write the scenario's report
-  ansible.builtin.import_playbook: ../report.yml
+      server's certificates

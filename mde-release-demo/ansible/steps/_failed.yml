@@ -1,8 +1,7 @@
 ---
 # Run by a step's recipe when the step failed (just _failed <step>): the step's record completed as
 # failed, with its lines from Ansible's log kept in the run, the failing tasks drawn out of them for
-# the report, and what evidence the manifest holds. After step 7 it writes the report, as step 7
-# would have.
+# the report, and what evidence the manifest holds, then the run's report so far.
 - name: Record a failed step
   hosts: localhost
   gather_facts: false
@@ -89,6 +88,5 @@
                 # Ansible's [ERROR] line holds the message on one line.
                 demo_error_line: '(?m)^\[ERROR\]: (?:Task failed: )?(?:(?:Action|Module) failed: )?(.*)$'
 
-- name: Write the scenario's report after step 7
+- name: Write the run's report so far
   ansible.builtin.import_playbook: ../report.yml
-  when: demo_step == 'step-7'
