@@ -79,7 +79,9 @@
                  else ansible_failed_result.msg | default('Connecting failed.') }}
 
 - name: Wait for SSH on the VMs
-  hosts: "{{ (demo_connect_roles | default(['standing', 'test_host']) | join(':')) if (demo_connect_wait | default(false) | bool) else 'none' }}"
+  hosts: >-
+    {{ (demo_connect_roles | default(['standing', 'test_host']) | join(':'))
+       if (demo_connect_wait | default(false) | bool and demo_connect_enabled | default(true) | bool) else 'none' }}
   gather_facts: false
   tasks:
     - name: Wait for SSH, as the first boot finishes
