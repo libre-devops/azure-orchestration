@@ -71,6 +71,13 @@
                    "{{ demo_pwsh_import }}; Add-LdoStorageCurrentIpRule {{ demo_state_args }}"]
           changed_when: true
 
+        # Terraform's refresh reads the SSH key's secrets, so an existing vault lets this machine in
+        # first, as the terraform-azure action does. On the first apply there is no vault yet.
+        - name: Let this machine through the vault's firewall, when the vault exists
+          ansible.builtin.command:
+            argv: [pwsh, -NoProfile, -Command, "{{ demo_pwsh_import }}; Add-LdoKeyVaultCurrentIpRule {{ demo_kv_args }} -SoftFail"]
+          changed_when: true
+
         - name: Initialise the stack on its remote state
           ansible.builtin.command:
             argv:
@@ -147,13 +154,13 @@
                    "{{ demo_pwsh_import }}; Remove-LdoStorageCurrentIpRule {{ demo_state_args }} -SoftFail"]
           changed_when: true
 
-        # The apply let this machine through the vault's firewall (key_vault_ip_rules) to write the
-        # SSH key; close it again, as the other stacks' pipelines do. connect-azure.yml opens it when
-        # it needs to read a secret.
-        - name: Close the vault's firewall again
+        # Only this machine's rule: the apply has just written the vault's network settings, which
+        # restoring the settings from before the run would overwrite (as the terraform-azure action
+        # does after an apply). connect-azure.yml opens the vault again when it needs a secret.
+        - name: Close the vault's firewall to this machine again
           ansible.builtin.command:
             argv: [pwsh, -NoProfile, -Command,
-                   "{{ demo_pwsh_import }}; Remove-LdoKeyVaultCurrentIpRule {{ demo_kv_args }} -SoftFail"]
+                   "{{ demo_pwsh_import }}; Remove-LdoKeyVaultCurrentIpRule {{ demo_kv_args }} -RuleOnly -SoftFail"]
           changed_when: true
           when: not (demo_action == 'down' and 'standing' in demo_roles)
 
