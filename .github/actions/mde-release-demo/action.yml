@@ -22,13 +22,14 @@ runs:
         tenant-id: ${{ env.ARM_TENANT_ID }}
         subscription-id: ${{ env.ARM_SUBSCRIPTION_ID }}
 
-    # The run's directory (manifests, snapshots, reports, timings) and its pointer, from the jobs
-    # before. Nothing to fetch in the first job.
+    # The run's directory (records, logs, manifests, snapshots, reports) and its pointer, from the
+    # jobs before. A pattern rather than a name: the first job has nothing to fetch, which a pattern
+    # takes as no artefacts and a name as an error. Any other failure fails the job.
     - name: Fetch the run's files
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-      continue-on-error: true
       with:
-        name: mde-release-demo-run
+        pattern: mde-release-demo-run
+        merge-multiple: true
         path: .cache/mde-release-demo
 
     - name: Install the demo's tools
