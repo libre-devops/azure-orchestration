@@ -6,6 +6,7 @@
   ansible.builtin.import_playbook: _begin.yml
   vars:
     demo_step: step-3
+    demo_version: "{{ release_version }}"
 
 - name: Connect to the target's VMs
   ansible.builtin.import_playbook: "../connect-{{ demo_target }}.yml"

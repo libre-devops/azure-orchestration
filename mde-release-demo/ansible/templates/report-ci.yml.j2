@@ -1,0 +1,19 @@
+{#- The workflow's jobs in the scenario's report (demo_ci_jobs, from toJSON(needs)), so a job that
+    failed outside a step, such as in its preparation, shows too. -#}
+{% set statuses = {'success': 'passed', 'failure': 'failed', 'cancelled': 'error', 'skipped': 'skipped'} %}
+schema: libre_devops.test_results/v1
+suite: demo_ci
+name: The workflow's jobs
+properties:
+  run: {{ demo_ci_run | to_json }}
+checks:
+{% for job in demo_ci_jobs | dict2items %}
+  - id: {{ ('job_' ~ job.key | regex_replace('[^A-Za-z0-9_.-]', '_')) | to_json }}
+    name: {{ ('The job ' ~ job.key ~ ' succeeded') | to_json }}
+    status: {{ statuses[job.value.result] | default('error') }}
+    severity: high
+    category: ci
+    detail: {{ ({'success': 'It succeeded.', 'failure': "It failed: its log is in the workflow run, and a failed step's in the step's suite.",
+                 'cancelled': 'It was cancelled.', 'skipped': 'Not part of this scenario, or skipped after an earlier job failed.'}[job.value.result]
+                | default('Its result was ' ~ job.value.result ~ '.')) | to_json }}
+{% endfor %}

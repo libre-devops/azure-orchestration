@@ -65,6 +65,28 @@
              | map(attribute='environments') | map('map', attribute='name') | map('join', ', '))
              | map('join', ': ') | list }}
 
+    - name: Note the evidence
+      ansible.builtin.set_fact:
+        demo_evidence: >-
+          {{ demo_evidence | default([]) + [
+               {'id': 'katello_services', 'name': "Every one of Katello's services is ok", 'status': 'passed', 'severity': 'critical',
+                'category': 'katello', 'detail': demo_services | length ~ ' services ok.',
+                'output': demo_services | dict2items | map(attribute='key') | zip(demo_services | dict2items | map(attribute='value.status'))
+                          | map('join', ': ') | join(demo_nl)},
+               {'id': 'openvox_server', 'name': 'The OpenVox server is running', 'status': 'passed', 'severity': 'critical',
+                'category': 'openvox', 'detail': 'Its status service answered: ' ~ demo_openvox.content},
+               {'id': 'content_view_versions', 'name': "Katello's content view versions before the release", 'status': 'passed',
+                'severity': 'info', 'category': 'katello',
+                'detail': demo_where | join('; ') if demo_where | length > 0 else 'None is in an environment yet.'}] }}
+      vars:
+        demo_nl: "\n"
+        demo_services: "{{ demo_ping.json.results.katello.services }}"
+        demo_where: >-
+          {{ demo_versions.content_view_versions | selectattr('environments')
+             | map(attribute='version') | zip(demo_versions.content_view_versions | selectattr('environments')
+             | map(attribute='environments') | map('map', attribute='name') | map('join', ', '))
+             | map('join', ': ') | list }}
+
     - name: Read Katello's CA
       ansible.builtin.slurp:
         src: /etc/pki/ca-trust/source/anchors/katello-server-ca.crt

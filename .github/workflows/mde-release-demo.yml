@@ -215,7 +215,7 @@ jobs:
     permissions:
       id-token: write
       contents: read
-    with: { recipe: step-7 }
+    with: { recipe: step-7, jobs: "${{ toJSON(needs) }}" }
     secrets:
       TFSTATE_RESOURCE_GROUP: ${{ secrets.TFSTATE_RESOURCE_GROUP }}
       TFSTATE_STORAGE_ACCOUNT: ${{ secrets.TFSTATE_STORAGE_ACCOUNT }}

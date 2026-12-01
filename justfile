@@ -113,35 +113,44 @@ ca:
 
 # 1. Build the test VM (no route out, no vendor repository) and start a run, removing any test VM left over.
 step-1:
-    {{ demo_playbook }} {{ demo_ansible }}/steps/step-1.yml
+    {{ demo_playbook }} {{ demo_ansible }}/steps/step-1.yml || {{ just_executable() }} _failed step-1
 
 # 2. Check Katello and the OpenVox server, and show what Katello holds.
 step-2:
-    {{ demo_playbook }} {{ demo_ansible }}/steps/step-2.yml
+    {{ demo_playbook }} {{ demo_ansible }}/steps/step-2.yml || {{ just_executable() }} _failed step-2
 
 # 3. Download and verify a version, and stage it in Katello's Test. Example: just step-3 previous
 step-3 version="latest":
-    {{ demo_playbook }} {{ demo_ansible }}/steps/step-3.yml -e 'release_version={{ version }}'
+    {{ demo_playbook }} {{ demo_ansible }}/steps/step-3.yml -e 'release_version={{ version }}' || {{ just_executable() }} _failed step-3
 
 # 4. Register the test VM (first run), pin the version in the dev environment and run the agent. Example: just step-4 previous
 step-4 version="latest":
-    {{ demo_playbook }} {{ demo_ansible }}/steps/step-4.yml -e 'demo_version={{ version }}'
+    {{ demo_playbook }} {{ demo_ansible }}/steps/step-4.yml -e 'demo_version={{ version }}' || {{ just_executable() }} _failed step-4
 
 # Record the test VM before a change, for step 5 to compare with.
 snapshot:
-    {{ demo_playbook }} {{ demo_ansible }}/steps/snapshot.yml
+    {{ demo_playbook }} {{ demo_ansible }}/steps/snapshot.yml || {{ just_executable() }} _failed snapshot
 
 # 5. Run the checks and write the report, compared with the run's snapshot when it has one.
 step-5:
-    {{ demo_playbook }} {{ demo_ansible }}/steps/step-5.yml
+    {{ demo_playbook }} {{ demo_ansible }}/steps/step-5.yml || {{ just_executable() }} _failed step-5
 
 # 6. Release to Prod (type the version; DEMO_RELEASE_CONFIRM=<version>, or approved after CI's approval), and copy OpenVox dev over production.
 step-6:
-    {{ demo_playbook }} {{ demo_ansible }}/steps/step-6.yml -e "demo_release_confirm=${DEMO_RELEASE_CONFIRM:-}"
+    {{ demo_playbook }} {{ demo_ansible }}/steps/step-6.yml -e "demo_release_confirm=${DEMO_RELEASE_CONFIRM:-}" || {{ just_executable() }} _failed step-6
 
-# 7. Remove the test VM, its Katello host record and its certificate. The standing infrastructure stays.
+# 7. Remove the test VM, its Katello host record and its certificate, and write the run's report. The standing infrastructure stays.
 step-7:
-    {{ demo_playbook }} {{ demo_ansible }}/steps/step-7.yml
+    {{ demo_playbook }} {{ demo_ansible }}/steps/step-7.yml || {{ just_executable() }} _failed step-7
+
+# Record a failed step in the run, with its log (and after step 7, write the report), then fail.
+_failed step:
+    {{ demo_playbook }} {{ demo_ansible }}/steps/_failed.yml -e 'demo_step={{ step }}'
+    exit 1
+
+# Write the current run's report again: what happened at each step, when, and the evidence.
+report:
+    {{ demo_playbook }} {{ demo_ansible }}/report.yml
 
 # Install the latest mdatp: steps 1 to 7. Example: DEMO_PAUSE=1 just demo-install-mdatp-latest
 demo-install-mdatp-latest: demo-deps

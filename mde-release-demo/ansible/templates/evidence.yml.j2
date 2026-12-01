@@ -1,0 +1,79 @@
+{#- The evidence the release's manifest (demo_manifest_now), or the snapshot, gives for the stages a
+    step covers (demo_stages): a YAML list of checks in the test results format. Each check records
+    what happened, so it passes; a stage that failed fails its step before this is drawn. -#}
+{% set m = demo_manifest_now | default({}) %}
+{% set d = m.details | default({}) %}
+{% set at = m.stages | default({}) %}
+{% set run = demo_step_record.dir ~ '/' %}
+{% set methods = {'puppet_agent': 'an agent run against the OpenVox server', 'ansible': 'Ansible', 'satellite': 'Katello'} %}
+{% if 'downloaded' in demo_stages %}
+{% for p in m.packages | default([]) %}
+- id: {{ ('downloaded_' ~ p.label) | to_json }}
+  name: {{ (p.filename ~ " was downloaded and matches the repository's signed metadata") | to_json }}
+  status: passed
+  severity: critical
+  category: download
+  detail: {{ (p.checksum_type ~ ' ' ~ p.checksum) | to_json }}
+  output: {{ ('From ' ~ p.url ~ ' (' ~ p.size ~ ' bytes) at ' ~ at.downloaded | default('?') ~ ".\n"
+              ~ "The repository's repomd.xml was checked against its signature with the pinned keys, the primary metadata against "
+              ~ "repomd.xml, and the package against the primary metadata.") | to_json }}
+{% endfor %}
+{% endif %}
+{% if 'staged' in demo_stages %}
+{% for v in d.staged.versions | default([]) %}
+- id: {{ ('staged_' ~ v.version) | to_json }}
+  name: {{ ('Content view ' ~ v.content_view ~ ' version ' ~ v.version ~ ' holds the release, in ' ~ v.to | join(', ')) | to_json }}
+  status: passed
+  severity: critical
+  category: stage
+  detail: {{ ('Staged (' ~ d.staged.method | default('?') ~ ') at ' ~ at.staged | default('?')) | to_json }}
+{% endfor %}
+{% endif %}
+{% if 'installed' in demo_stages %}
+{% for host, r in (d.installed | default({})).items() %}
+- id: {{ ('installed_' ~ host) | to_json }}
+  name: {{ (host ~ ' runs mdatp ' ~ r.version | default('?')) | to_json }}
+  status: {{ 'failed' if r.error | default('') else 'passed' }}
+  severity: critical
+  category: install
+  detail: {{ (r.error if r.error | default('') else 'Installed by ' ~ methods[r.install_method] | default(r.install_method) ~ ' at '
+              ~ at.installed | default('?')) | to_json }}
+{% endfor %}
+{% endif %}
+{% if 'tested' in demo_stages %}
+{% for host, r in (d.tested.results | default({})).items() %}
+{% set s = r.summary | default({}) %}
+- id: {{ ('tested_' ~ host) | to_json }}
+  name: {{ (host ~ " passed the release's checks") | to_json }}
+  status: {{ 'passed' if r.passed | default(false) else 'failed' }}
+  severity: critical
+  category: test
+  detail: {{ (s.passed | default('?') ~ ' of ' ~ s.ran | default('?') ~ ' checks passed, ' ~ s.failed | default(0) ~ ' failed, '
+              ~ s.skipped | default(0) ~ ' skipped, ' ~ s.waived | default(0) ~ ' waived, at ' ~ at.tested | default('?')) | to_json }}
+  output: {{ ('The test report: ' ~ (d.tested.report | default('?') | replace(run, '')) ~ "/test-results.html in the run's files.\n"
+              ~ r.message | default('')) | to_json }}
+{% endfor %}
+{% endif %}
+{% if 'released' in demo_stages and d.released is defined %}
+{% for v in d.staged.versions | default([]) %}
+- id: {{ ('released_' ~ v.version) | to_json }}
+  name: {{ ('Content view ' ~ v.content_view ~ ' version ' ~ v.version ~ ' is in Prod') | to_json }}
+  status: passed
+  severity: critical
+  category: release
+  detail: {{ ('Released (' ~ d.released.mode | default('?') ~ ') at ' ~ at.released | default('?') ~ ', on ' ~ d.released.target | default('?')) | to_json }}
+{% endfor %}
+{% endif %}
+{% if 'snapshot' in demo_stages %}
+{% for f in demo_snapshot_files.files | default([]) | sort(attribute='path') %}
+{% set s = lookup('ansible.builtin.file', f.path) | from_json %}
+{% set taken = ('%Y-%m-%dT%H:%M:%SZ' | ansible.builtin.strftime(s.taken_at | int, utc=true)) if s.taken_at is number else s.taken_at | default('?') %}
+- id: {{ ('snapshot_' ~ s.host | default(f.path | basename | splitext | first)) | to_json }}
+  name: {{ (s.host | default('The test host') ~ "'s state was recorded before the change") | to_json }}
+  status: passed
+  severity: high
+  category: snapshot
+  detail: {{ ('mdatp ' ~ s.version | default('?') ~ ', at ' ~ taken) | to_json }}
+  output: {{ ('The snapshot: ' ~ (f.path | replace(run, '')) ~ " in the run's files.") | to_json }}
+{% endfor %}
+{% endif %}

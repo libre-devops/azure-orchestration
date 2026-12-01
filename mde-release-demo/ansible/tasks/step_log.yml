@@ -1,0 +1,30 @@
+---
+# The step's lines from Ansible's log, from where _begin.yml found its end, kept in the run's logs
+# directory (demo_step_log_file, relative to the run) and in demo_step_log_text. A failed step's
+# lines stop where _failed.yml's own begin.
+- name: Read the step's lines from Ansible's log
+  ansible.builtin.command:
+    argv: [tail, --bytes, "+{{ (demo_step_record.log_offset | int) + 1 }}", "{{ demo_step_record.log }}"]
+  register: demo_step_log
+  changed_when: false
+  when: demo_step_record.log | length > 0
+
+- name: Note them
+  ansible.builtin.set_fact:
+    demo_step_log_text: >-
+      {{ demo_step_log.stdout | default('') | regex_replace('(?s)\n[^\n]*\| PLAY \[Record a failed step\].*$', '') }}
+    demo_step_log_file: "{{ ('logs/' ~ demo_step_record.id ~ '.log') if demo_step_log.stdout is defined else '' }}"
+
+- name: Make the run's logs directory
+  ansible.builtin.file:
+    path: "{{ demo_step_record.dir }}/logs"
+    state: directory
+    mode: "0755"
+  when: demo_step_log_file | length > 0
+
+- name: Keep them in the run
+  ansible.builtin.copy:
+    content: "{{ demo_step_log_text }}\n"
+    dest: "{{ demo_step_record.dir }}/{{ demo_step_log_file }}"
+    mode: "0644"
+  when: demo_step_log_file | length > 0

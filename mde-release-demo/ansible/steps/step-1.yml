@@ -1,11 +1,12 @@
 ---
-# Step 1: build the test host (no route out, no vendor repository), removing any left over, and
-# start a run. Every later step keeps its files in the run's directory, named after DEMO_SCENARIO
+# Step 1: start a run, and build the test host (no way out, no vendor repository), removing any left
+# over. Every later step keeps its files in the run's directory, named after DEMO_SCENARIO
 # (or manual).
-- name: Begin step 1
+- name: Begin step 1, and the run
   ansible.builtin.import_playbook: _begin.yml
   vars:
     demo_step: step-1
+    demo_start_run: true
 
 - name: Connect to the target's VMs
   ansible.builtin.import_playbook: "../connect-{{ demo_target }}.yml"
@@ -18,29 +19,6 @@
   vars:
     demo_vms_action: up
     demo_vms_roles: [test_host]
-
-- name: Start a run
-  hosts: localhost
-  gather_facts: false
-  tasks:
-    # A fact, so the time is read once: a variable would read it again at each use.
-    - name: Name the run
-      ansible.builtin.set_fact:
-        demo_new_run: >-
-          {{ demo_cache_dir }}/runs/{{ now(utc=true).strftime('%Y%m%dT%H%M%SZ') }}-{{
-          lookup('ansible.builtin.env', 'DEMO_SCENARIO') | default('manual', true) }}
-
-    - name: Make the run's directory
-      ansible.builtin.file:
-        path: "{{ demo_new_run }}"
-        state: directory
-        mode: "0755"
-
-    - name: Make it the current run
-      ansible.builtin.copy:
-        content: "{{ demo_new_run }}\n"
-        dest: "{{ demo_cache_dir }}/current-run"
-        mode: "0644"
 
 - name: Check the test host
   hosts: test_host
@@ -71,6 +49,18 @@
           The test host should start with no repository enabled and no way out: repositories
           {{ demo_repolist.stdout_lines }}, and https://repo.almalinux.org/ answered {{ demo_internet.status | default('?') }}.
         success_msg: "{{ ansible_facts.fqdn }}: AlmaLinux {{ ansible_facts.distribution_version }}, no repository enabled, no way out."
+
+    - name: Note the evidence
+      ansible.builtin.set_fact:
+        demo_evidence: >-
+          {{ demo_evidence | default([]) + [
+               {'id': 'host_built', 'name': 'The test host is up', 'status': 'passed', 'severity': 'info', 'category': 'host',
+                'detail': ansible_facts.fqdn ~ ': AlmaLinux ' ~ ansible_facts.distribution_version ~ ', kernel ' ~ ansible_facts.kernel
+                          ~ ', address ' ~ ansible_facts.default_ipv4.address | default('?')},
+               {'id': 'no_repository', 'name': 'No repository is enabled on the test host', 'status': 'passed', 'severity': 'high',
+                'category': 'isolation', 'detail': 'dnf repolist --enabled lists none.'},
+               {'id': 'no_internet', 'name': 'The test host cannot reach the internet', 'status': 'passed', 'severity': 'high',
+                'category': 'isolation', 'detail': 'https://repo.almalinux.org/ did not answer: ' ~ demo_internet.msg | default('no response')}] }}
 
 - name: End step 1
   ansible.builtin.import_playbook: _end.yml

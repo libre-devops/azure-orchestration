@@ -1,0 +1,94 @@
+---
+# Run by a step's recipe when the step failed (just _failed <step>): the step's record completed as
+# failed, with its lines from Ansible's log kept in the run, the failing tasks drawn out of them for
+# the report, and what evidence the manifest holds. After step 7 it writes the report, as step 7
+# would have.
+- name: Record a failed step
+  hosts: localhost
+  gather_facts: false
+  vars:
+    # A newline: Jinja does not read escapes in a playbook's string literals.
+    demo_nl: "\n"
+    demo_log_prefix: '(?m)^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+ p=\d+ u=\S+ n=\S+ [A-Z]+\| '
+  tasks:
+    - name: Complete the step's record
+      when: demo_run_dir | length > 0
+      block:
+        - name: Find the step's records
+          ansible.builtin.find:
+            paths: "{{ demo_run_dir }}/steps"
+            patterns: "[0-9][0-9]-{{ demo_step }}*.json"
+          register: demo_records
+
+        - name: Take the last, when it is still running
+          ansible.builtin.set_fact:
+            demo_step_record: "{{ demo_last }}"
+          vars:
+            demo_last: >-
+              {{ (lookup('ansible.builtin.file', demo_records.files | map(attribute='path') | sort | last) | from_json)
+                 if demo_records.matched > 0 else {} }}
+          when: demo_last.status | default('') == 'running'
+
+        - name: Note when the step stopped
+          ansible.builtin.set_fact:
+            demo_step_epoch_end: "{{ now(utc=true).timestamp() | int }}"
+
+        - name: Record a step that failed before it could note its start
+          when: demo_step_record is not defined
+          ansible.builtin.copy:
+            content: >-
+              {{ {'id': '99-' ~ demo_step ~ '-early', 'dir': demo_run_dir, 'step': demo_step,
+                  'version': '', 'status': 'failed',
+                  'started': '%Y-%m-%dT%H:%M:%SZ' | ansible.builtin.strftime(demo_step_epoch_end | int, utc=true),
+                  'error_detail': "The step failed before it noted its start: read the job's output.", 'error': ''} | to_nice_json }}
+            dest: "{{ demo_run_dir }}/steps/99-{{ demo_step }}-early.json"
+            mode: "0644"
+
+        - name: Complete the running record
+          when: demo_step_record is defined
+          block:
+            - name: Gather what evidence there is
+              ansible.builtin.include_tasks: ../tasks/step_evidence.yml
+
+            - name: Keep the step's lines from Ansible's log
+              ansible.builtin.include_tasks: ../tasks/step_log.yml
+
+            # Each task's lines start with "TASK [": the failing ones are those with a fatal or
+            # failed result or an error, less those whose failure was ignored. The report shows the
+            # last three, which hold the failure and any rescue's.
+            - name: Draw the failing tasks out of them
+              ansible.builtin.set_fact:
+                demo_failing: >-
+                  {{ demo_log_plain | regex_findall('(?ms)^TASK \[.*?(?=^TASK \[|\Z)')
+                     | select('search', '(fatal|failed): \[|\[ERROR\]') | reject('search', '\.\.\.ignoring') | list }}
+                demo_log_tail: "{{ demo_log_plain.splitlines()[-80:] | join(demo_nl) }}"
+              vars:
+                demo_log_plain: "{{ demo_step_log_text | regex_replace(demo_log_prefix, '') }}"
+
+            - name: Write the step's record
+              ansible.builtin.copy:
+                content: >-
+                  {{ demo_step_record | combine({
+                       'status': 'failed',
+                       'finished': '%Y-%m-%dT%H:%M:%SZ' | ansible.builtin.strftime(demo_step_epoch_end | int, utc=true),
+                       'seconds': (demo_step_epoch_end | int) - (demo_step_record.epoch | int),
+                       'evidence': demo_step_evidence | default([]),
+                       'log_file': demo_step_log_file,
+                       'error_detail': demo_error_detail,
+                       'error': demo_error}) | to_nice_json }}
+                dest: "{{ demo_step_record.dir }}/steps/{{ demo_step_record.id }}.json"
+                mode: "0644"
+              vars:
+                demo_first: "{{ demo_failing[-3:] | first | default('') }}"
+                demo_error: >-
+                  {{ (demo_failing[-3:] | join(demo_nl)) if demo_failing | length > 0 else demo_log_tail }}
+                demo_error_detail: >-
+                  {{ ('Failed at "' ~ (demo_first | regex_search('^TASK \[([^\]]*)\]', '\1') | first) ~ '"'
+                      ~ ((': ' ~ (demo_first | regex_search(demo_error_line, '\1') | first)) if demo_first is search(demo_error_line) else '')
+                     ) if demo_first | length > 0 else 'The step failed: its log ends with the error.' }}
+                # Ansible's [ERROR] line holds the message on one line.
+                demo_error_line: '(?m)^\[ERROR\]: (?:Task failed: )?(?:(?:Action|Module) failed: )?(.*)$'
+
+- name: Write the scenario's report after step 7
+  ansible.builtin.import_playbook: ../report.yml
+  when: demo_step == 'step-7'

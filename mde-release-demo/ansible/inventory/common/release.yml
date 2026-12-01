@@ -7,6 +7,16 @@ release_artifacts_dir: >-
   {{ lookup('ansible.builtin.file', demo_run_dir ~ '/current-release', errors='ignore') | default(demo_run_dir ~ '/no-release', true) | trim }}
 release_test_snapshot_dir: "{{ demo_run_dir }}/snapshots"
 
+# For the scenario's report: Ansible's log (log_path in ansible.cfg), from which each step keeps its
+# own lines, and what each step's record draws from the release's manifest, or the snapshot.
+demo_log: "{{ lookup('ansible.builtin.config', 'DEFAULT_LOG_PATH') | default('', true) }}"
+demo_step_evidence_stages:
+  step-3: [downloaded, staged]
+  step-4: [installed]
+  snapshot: [snapshot]
+  step-5: [tested]
+  step-6: [released]
+
 release_package: mdatp
 release_source_url: https://packages.microsoft.com
 release_repositories:

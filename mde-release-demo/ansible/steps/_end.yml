@@ -1,20 +1,35 @@
 ---
-# The end of a step (demo_step): its time in the run's timings.jsonl, and what to show the audience
-# (demo_show) in show-now.md and the output.
+# The end of a step (demo_step): its record completed, with what to show the audience (demo_show,
+# also in show-now.md and the output), its evidence and its lines from Ansible's log.
 - name: End a step
   hosts: localhost
   gather_facts: false
   tasks:
-    - name: Record the step's time
-      when: demo_run_dir | length > 0
-      ansible.builtin.lineinfile:
-        path: "{{ demo_run_dir }}/timings.jsonl"
-        line: >-
-          {{ {'step': demo_step, 'started': demo_step_started | int,
-              'seconds': (lookup('ansible.builtin.pipe', 'date +%s') | int) - (demo_step_started | int)}
-             | combine({'version': demo_version} if demo_version is defined else {}) | to_json }}
-        create: true
-        mode: "0644"
+    - name: Complete the step's record
+      when: demo_step_record is defined
+      block:
+        - name: Note when the step finished
+          ansible.builtin.set_fact:
+            demo_step_epoch_end: "{{ now(utc=true).timestamp() | int }}"
+
+        - name: Gather the step's evidence
+          ansible.builtin.include_tasks: ../tasks/step_evidence.yml
+
+        - name: Keep the step's lines from Ansible's log
+          ansible.builtin.include_tasks: ../tasks/step_log.yml
+
+        - name: Write the step's record
+          ansible.builtin.copy:
+            content: >-
+              {{ demo_step_record | combine({
+                   'status': 'passed',
+                   'finished': '%Y-%m-%dT%H:%M:%SZ' | ansible.builtin.strftime(demo_step_epoch_end | int, utc=true),
+                   'seconds': (demo_step_epoch_end | int) - (demo_step_record.epoch | int),
+                   'show': demo_show,
+                   'evidence': demo_step_evidence,
+                   'log_file': demo_step_log_file}) | to_nice_json }}
+            dest: "{{ demo_step_record.dir }}/steps/{{ demo_step_record.id }}.json"
+            mode: "0644"
 
     - name: Record what to show
       when: demo_run_dir | length > 0

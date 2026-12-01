@@ -1,0 +1,104 @@
+---
+# The scenario's report: what happened, when, and the evidence. One suite per step, from the run's
+# step records (did the step complete, and its evidence), with each failed step's failing tasks and
+# the path to its whole log, and in CI the workflow's jobs (DEMO_CI_JOBS), so a job that failed
+# outside a step shows too. Written by libre_devops.test_results_report into the run's report
+# directory (HTML, Markdown, JSON and JUnit) and, in GitHub Actions, the job's summary. Step 7
+# writes it, after a failure too; just report writes it again.
+- name: Write the scenario's report
+  hosts: localhost
+  gather_facts: false
+  vars:
+    demo_step_titles:
+      step-1: "Step 1: build the test host"
+      step-2: "Step 2: check Katello and the OpenVox server"
+      step-3: "Step 3: download, verify and stage {version}"
+      step-4: "Step 4: install {version} through the OpenVox server"
+      snapshot: "Snapshot: record the test host before the change"
+      step-5: "Step 5: test the release"
+      step-6: "Step 6: release to Prod"
+      step-7: "Step 7: remove the test host"
+    demo_ci_jobs: "{{ lookup('ansible.builtin.env', 'DEMO_CI_JOBS') | default('{}', true) | from_json }}"
+    demo_ci_run: >-
+      {{ (lookup('ansible.builtin.env', 'GITHUB_SERVER_URL') ~ '/' ~ lookup('ansible.builtin.env', 'GITHUB_REPOSITORY')
+          ~ '/actions/runs/' ~ lookup('ansible.builtin.env', 'GITHUB_RUN_ID'))
+         if lookup('ansible.builtin.env', 'GITHUB_RUN_ID') | default('', true) | length > 0 else '' }}
+  tasks:
+    - name: Say there is no run to report on
+      ansible.builtin.debug:
+        msg: There is no current run to report on.
+      when: demo_run_dir | length == 0
+
+    - name: Stop when there is none
+      ansible.builtin.meta: end_play
+      when: demo_run_dir | length == 0
+
+    - name: Find the run's step records and manifests
+      ansible.builtin.find:
+        paths: "{{ demo_run_dir }}/{{ item }}"
+        patterns: "{{ '*.json' if item == 'steps' else 'manifest.json' }}"
+        recurse: "{{ item == 'releases' }}"
+      loop: [steps, releases]
+      register: demo_found
+
+    - name: Read the step records
+      ansible.builtin.set_fact:
+        demo_report_records: "{{ demo_report_records | default([]) + [lookup('ansible.builtin.file', item) | from_json] }}"
+      loop: "{{ demo_found.results[0].files | map(attribute='path') | sort }}"
+      loop_control:
+        label: "{{ item | basename }}"
+
+    - name: Read the manifests
+      ansible.builtin.set_fact:
+        demo_manifests: "{{ demo_manifests | default([]) + [lookup('ansible.builtin.file', item) | from_json] }}"
+      loop: "{{ demo_found.results[1].files | map(attribute='path') | sort }}"
+      loop_control:
+        label: "{{ item | dirname | basename }}"
+
+    - name: Find the commit the demo ran from
+      ansible.builtin.command:
+        argv: [git, -C, "{{ playbook_dir }}", rev-parse, HEAD]
+      register: demo_commit
+      changed_when: false
+      failed_when: false
+      when: lookup('ansible.builtin.env', 'GITHUB_SHA') | default('', true) | length == 0
+
+    - name: Make a suite of each step
+      ansible.builtin.set_fact:
+        "demo_report_{{ item.id[:2] }}_{{ item.id[3:] | regex_replace('[^A-Za-z0-9_]', '_') }}_test_results": >-
+          {{ lookup('ansible.builtin.template', 'report-step.yml.j2', template_vars={'record': item}) | from_yaml }}
+      loop: "{{ demo_report_records | default([]) }}"
+      loop_control:
+        label: "{{ item.id }}"
+
+    - name: Make a suite of the workflow's jobs
+      ansible.builtin.set_fact:
+        demo_report_zz_ci_test_results: "{{ lookup('ansible.builtin.template', 'report-ci.yml.j2') | from_yaml }}"
+      when: demo_ci_jobs | length > 0
+
+    - name: Write the report
+      ansible.builtin.include_role:
+        name: libre_devops.test_results_report
+      vars:
+        test_results_report_dir: "{{ demo_run_dir }}/report"
+        test_results_report_basename: scenario-report
+        test_results_report_title: "mdatp release demo: {{ demo_scenario }} on {{ demo_target }}"
+        test_results_report_facts: "{{ query('ansible.builtin.varnames', '^demo_report_.+_test_results$') | sort }}"
+        test_results_report_host_label: "{{ demo_run_dir | basename }}"
+        test_results_report_variable_prefix: DEMO_REPORT
+        test_results_report_enforce: false
+        test_results_report_properties: >-
+          {{ {'scenario': demo_scenario, 'target': demo_target, 'run': demo_run_dir | basename,
+              'versions': demo_manifests | default([]) | map(attribute='requested_version', default='?')
+                          | zip(demo_manifests | default([]) | map(attribute='packages', default=[]) | map('map', attribute='evr')
+                                | map('join', ', '))
+                          | map('join', ': ') | join('; '),
+              'demo_commit': lookup('ansible.builtin.env', 'GITHUB_SHA') | default(demo_commit.stdout | default(''), true),
+              'release_playbooks': 'ansible-mde-satellite-release ' ~ release_repo.version ~ ' (' ~ release_repo.commit[:12] ~ ')',
+              'files': 'the mde-release-demo-report artefact' if demo_ci_run | length > 0 else demo_run_dir}
+             | combine({'ci_run': demo_ci_run} if demo_ci_run | length > 0 else {}) }}
+        demo_scenario: "{{ (demo_run_dir | basename).split('-', 1) | last }}"
+
+    - name: Say where it is
+      ansible.builtin.debug:
+        msg: "The scenario's report ({{ test_results_report_result.verdict }}): {{ demo_run_dir }}/report/scenario-report.html"

@@ -1,0 +1,42 @@
+---
+# A step's evidence (demo_step_evidence), as checks in the test results format: what its plays left
+# in demo_evidence on any host, and what the release's manifest, or the snapshot, says of the stages
+# the step covers (demo_step_evidence_stages). It cannot fail the step: a failure here is recorded
+# as an error among the evidence.
+- name: Draw the step's evidence
+  vars:
+    demo_stages: "{{ demo_step_evidence_stages[demo_step] | default([]) }}"
+  block:
+    - name: Gather what the step's plays left
+      ansible.builtin.set_fact:
+        demo_step_evidence: >-
+          {{ groups['all'] | map('extract', hostvars) | selectattr('demo_evidence', 'defined')
+             | map(attribute='demo_evidence') | flatten }}
+
+    - name: Read the release's manifest
+      ansible.builtin.set_fact:
+        demo_manifest_now: >-
+          {{ lookup('ansible.builtin.file', release_artifacts_dir ~ '/manifest.json', errors='ignore') | default('{}', true) | from_json }}
+      when: demo_stages | difference(['snapshot']) | length > 0
+
+    - name: Find the snapshot's files
+      ansible.builtin.find:
+        paths: "{{ release_test_snapshot_dir }}"
+        patterns: "*.json"
+      register: demo_snapshot_files
+      when: "'snapshot' in demo_stages"
+
+    - name: Add what the manifest or the snapshot says
+      ansible.builtin.set_fact:
+        demo_step_evidence: "{{ demo_step_evidence + (lookup('ansible.builtin.template', '../templates/evidence.yml.j2') | from_yaml | default([], true)) }}"
+      when: demo_stages | length > 0
+
+  rescue:
+    - name: Record that the evidence could not be drawn
+      ansible.builtin.set_fact:
+        demo_step_evidence:
+          - id: evidence
+            name: The step's evidence was recorded
+            status: error
+            severity: low
+            detail: "{{ ansible_failed_result.msg | default('An unknown error') | truncate(500) }}"

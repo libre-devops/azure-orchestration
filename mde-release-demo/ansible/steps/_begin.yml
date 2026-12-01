@@ -1,9 +1,75 @@
 ---
-# The start of a step (demo_step): note the time, for its entry in the run's timings.
+# The start of a step (demo_step, and demo_version when the step is about one version): its record
+# in the run's steps directory, running until _end.yml or _failed.yml completes it, with where its
+# lines begin in Ansible's log. Step 1 starts the run first (demo_start_run), in a directory named
+# after DEMO_SCENARIO (or manual).
 - name: Begin a step
   hosts: localhost
   gather_facts: false
   tasks:
+    # A fact, so the time is read once: a variable would read it again at each use.
     - name: Note when the step started
       ansible.builtin.set_fact:
-        demo_step_started: "{{ lookup('ansible.builtin.pipe', 'date +%s') | int }}"
+        demo_step_epoch: "{{ now(utc=true).timestamp() | int }}"
+
+    - name: Start a run
+      when: demo_start_run | default(false) | bool
+      block:
+        - name: Name the run
+          ansible.builtin.set_fact:
+            demo_new_run: >-
+              {{ demo_cache_dir }}/runs/{{ '%Y%m%dT%H%M%SZ' | ansible.builtin.strftime(demo_step_epoch | int, utc=true) }}-{{
+              lookup('ansible.builtin.env', 'DEMO_SCENARIO') | default('manual', true) }}
+
+        - name: Make the run's directory
+          ansible.builtin.file:
+            path: "{{ demo_new_run }}/steps"
+            state: directory
+            mode: "0755"
+
+        - name: Make it the current run
+          ansible.builtin.copy:
+            content: "{{ demo_new_run }}\n"
+            dest: "{{ demo_cache_dir }}/current-run"
+            mode: "0644"
+
+    - name: Record the step
+      when: demo_run_dir | length > 0
+      block:
+        - name: Make the run's steps directory
+          ansible.builtin.file:
+            path: "{{ demo_run_dir }}/steps"
+            state: directory
+            mode: "0755"
+
+        - name: Count the run's steps so far
+          ansible.builtin.find:
+            paths: "{{ demo_run_dir }}/steps"
+            patterns: "*.json"
+          register: demo_steps_so_far
+
+        - name: Find where the step's lines begin in Ansible's log
+          ansible.builtin.stat:
+            path: "{{ demo_log }}"
+            get_checksum: false
+          register: demo_log_stat
+          when: demo_log | length > 0
+
+        - name: Note the step's record
+          ansible.builtin.set_fact:
+            demo_step_record:
+              id: "{{ '%02d' | format(demo_steps_so_far.matched + 1) }}-{{ demo_step }}{{ ('-' ~ demo_version) if demo_version is defined else '' }}"
+              dir: "{{ demo_run_dir }}"
+              step: "{{ demo_step }}"
+              version: "{{ demo_version | default('') }}"
+              started: "{{ '%Y-%m-%dT%H:%M:%SZ' | ansible.builtin.strftime(demo_step_epoch | int, utc=true) }}"
+              epoch: "{{ demo_step_epoch | int }}"
+              status: running
+              log: "{{ demo_log }}"
+              log_offset: "{{ demo_log_stat.stat.size | default(0) if demo_log | length > 0 else 0 }}"
+
+        - name: Write it
+          ansible.builtin.copy:
+            content: "{{ demo_step_record | to_nice_json }}\n"
+            dest: "{{ demo_run_dir }}/steps/{{ demo_step_record.id }}.json"
+            mode: "0644"

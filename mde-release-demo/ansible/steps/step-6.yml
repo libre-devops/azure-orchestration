@@ -54,6 +54,15 @@
       changed_when: demo_copy.stdout | length > 0
       notify: Label what was copied for the server's container
 
+    - name: Note the evidence
+      ansible.builtin.set_fact:
+        demo_evidence: >-
+          {{ demo_evidence | default([]) + [
+               {'id': 'openvox_production', 'name': "The OpenVox server's production environment is dev's", 'status': 'passed',
+                'severity': 'critical', 'category': 'release',
+                'detail': (demo_copy.stdout_lines | length ~ ' changes copied from dev.') if demo_copy is changed else 'It was already the same.',
+                'output': demo_copy.stdout}] }}
+
   handlers:
     - name: Label what was copied for the server's container
       ansible.builtin.command:

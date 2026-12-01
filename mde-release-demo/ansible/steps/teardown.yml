@@ -17,6 +17,7 @@
         password: "{{ katello_admin_password }}"
         name: "{{ demo_test_fqdn }}"
         state: absent
+      register: demo_host_record
 
     - name: Clean its certificate on the OpenVox server
       ansible.builtin.command:
@@ -25,8 +26,30 @@
       changed_when: demo_clean.rc == 0
       failed_when: demo_clean.rc != 0 and 'Could not find' not in (demo_clean.stdout ~ demo_clean.stderr)
 
+    - name: Note the evidence
+      ansible.builtin.set_fact:
+        demo_evidence: >-
+          {{ demo_evidence | default([]) + [
+               {'id': 'katello_record_removed', 'name': 'Katello has no record of the test host', 'status': 'passed', 'severity': 'high',
+                'category': 'teardown', 'detail': ('Its record was deleted.' if demo_host_record is changed else 'There was none.')},
+               {'id': 'certificate_cleaned', 'name': 'The OpenVox server holds no certificate for the test host', 'status': 'passed',
+                'severity': 'high', 'category': 'teardown',
+                'detail': ('Its certificate was revoked and deleted.' if demo_clean is changed else 'There was none.')}] }}
+
 - name: Remove the test host's VM
   ansible.builtin.import_playbook: "../vms-{{ demo_target }}.yml"
   vars:
     demo_vms_action: down
     demo_vms_roles: [test_host]
+
+- name: Note that the test host's VM is gone
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Note the evidence
+      ansible.builtin.set_fact:
+        demo_evidence: >-
+          {{ demo_evidence | default([]) + [
+               {'id': 'vm_removed', 'name': "The test host's VM is gone", 'status': 'passed', 'severity': 'high', 'category': 'teardown',
+                'detail': ('Removed from libvirt, with its disks.' if demo_target == 'local'
+                           else 'Removed by Terraform, with its disk and network interface.')}] }}

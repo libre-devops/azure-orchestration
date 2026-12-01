@@ -3,7 +3,9 @@ name: MDE release demo - one step
 # Runs one of the demo's recipes against the Azure target, as the mde-release-demo and
 # mde-release-demo-bastion workflows call it: the same `just` recipe as on a laptop, with
 # DEMO_TARGET=azure. The run's directory goes from job to job as the mde-release-demo-run artefact,
-# and the step's "Show now" line goes to the job summary. The environment holds a job for approval
+# and the step's "Show now" line goes to the job summary. Step 7 writes the scenario's report to its
+# summary too, and publishes it with the run's records, logs and test reports (not the packages) as
+# the mde-release-demo-report artefact. The environment holds a job for approval
 # when it has reviewers (production before a release, demo-pause between steps in a demo).
 on:
   workflow_call:
@@ -20,6 +22,10 @@ on:
         description: The GitHub environment the job runs in.
         type: string
         default: demo
+      jobs:
+        description: The calling workflow's jobs and their results (toJSON(needs)), for the scenario's report.
+        type: string
+        default: ""
     secrets:
       TFSTATE_RESOURCE_GROUP:
         required: true
@@ -41,6 +47,7 @@ jobs:
     environment: ${{ inputs.environment }}
     env:
       DEMO_TARGET: azure
+      DEMO_CI_JOBS: ${{ inputs.jobs }}
       JUST_VERSION: "1.59.0"
       ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
       ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
@@ -84,4 +91,14 @@ jobs:
             .cache/mde-release-demo/runs/
           overwrite: true
           include-hidden-files: true
+          if-no-files-found: ignore
+
+      - name: Publish the scenario's report
+        if: always() && inputs.recipe == 'step-7'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mde-release-demo-report
+          path: |
+            .cache/mde-release-demo/runs/
+            !.cache/mde-release-demo/runs/*/releases/*/downloads/
           if-no-files-found: ignore

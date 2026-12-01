@@ -1,0 +1,48 @@
+{#- One step's suite in the scenario's report, from its record (record): whether it completed, when
+    and how long it took, and its evidence. A failed step carries its failing tasks; a step still
+    marked running never finished (its job was cancelled, or the machine stopped). -#}
+{% set clock = record.finished | default(record.started) %}
+{% set took = ((record.seconds | int // 60) ~ ' min ' ~ (record.seconds | int % 60) ~ ' s') if record.seconds | default(0) | int >= 60
+              else (record.seconds | default(0) | int ~ ' s') %}
+schema: libre_devops.test_results/v1
+suite: {{ ('demo_' ~ record.id | regex_replace('[^A-Za-z0-9_.-]', '_')) | to_json }}
+name: {{ (demo_step_titles[record.step] | default(record.step) | replace('{version}', record.version | default(''))) | to_json }}
+started: {{ record.started | to_json }}
+{% if record.finished is defined %}
+finished: {{ record.finished | to_json }}
+{% endif %}
+properties:
+{% if record.version | default('') %}
+  version: {{ record.version | to_json }}
+{% endif %}
+{% if record.show is defined %}
+  show: {{ record.show | to_json }}
+{% endif %}
+  log: {{ ((record.log_file ~ " in the run's files") if record.log_file | default('') else 'none kept') | to_json }}
+checks:
+  - id: completed
+    name: The step completed
+    severity: critical
+    category: step
+{% if record.status == 'passed' %}
+    status: passed
+    detail: {{ ('Started at ' ~ record.started[11:19] ~ ' and finished at ' ~ clock[11:19] ~ ' UTC, in ' ~ took ~ '.') | to_json }}
+    duration_seconds: {{ record.seconds | int }}
+{% elif record.status == 'failed' %}
+    status: failed
+    detail: {{ record.error_detail | default('The step failed.') | to_json }}
+{% if record.error | default('') %}
+    output: {{ record.error | to_json }}
+{% endif %}
+    remediation: {{ ("Read the step's whole log" ~ ((', ' ~ record.log_file ~ " in the run's files") if record.log_file | default('') else '')
+                     ~ ", and the job's output.") | to_json }}
+{% if record.seconds is defined %}
+    duration_seconds: {{ record.seconds | int }}
+{% endif %}
+{% else %}
+    status: error
+    detail: {{ ('Started at ' ~ record.started[11:19] ~ ' UTC and never finished: its job was cancelled, or the machine stopped.') | to_json }}
+{% endif %}
+{% for check in record.evidence | default([]) %}
+  - {{ check | to_json }}
+{% endfor %}
