@@ -37,19 +37,23 @@ variable "domain" {
   default     = "internal.libredevops.org"
 }
 
-variable "address_space" {
-  description = "The virtual network's address space, and the subnets in it."
+variable "network" {
+  description = "The virtual network's address space, and the prefix length of each subnet the subnet calculator carves from it."
   type = object({
-    vnet     = string
-    standing = string
-    test     = string
-    bastion  = string
+    address_space = string
+    sizes = object({
+      standing = number
+      test     = number
+      bastion  = number
+    })
   })
   default = {
-    vnet     = "10.70.0.0/24"
-    standing = "10.70.0.0/27"
-    test     = "10.70.0.32/27"
-    bastion  = "10.70.0.64/26"
+    address_space = "10.70.0.0/24"
+    sizes = {
+      standing = 27
+      test     = 27
+      bastion  = 26
+    }
   }
 }
 

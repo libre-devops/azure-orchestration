@@ -148,11 +148,11 @@ azure:
   short_name: mrd
   workspace: dev
   admin_user: demo
-  address_space:
-    vnet: 10.70.0.0/24
-    standing: 10.70.0.0/27
-    test: 10.70.0.32/27
-    bastion: 10.70.0.64/26
+  # The virtual network's address space, and the size of each subnet in it: the
+  # libre-devops/subnet-calculator module carves the subnets, in this order.
+  network:
+    address_space: 10.70.0.0/24
+    sizes: {standing: 27, test: 27, bastion: 26}
   # AlmaLinux 9, the same build as the local image, which carries no marketplace plan or terms.
   image:
     publisher: almalinux

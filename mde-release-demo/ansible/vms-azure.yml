@@ -118,7 +118,7 @@
               location_short: "{{ azure.location_short }}"
               short_name: "{{ azure.short_name }}"
               domain: "{{ domain }}"
-              address_space: "{{ azure.address_space }}"
+              network: "{{ azure.network }}"
               image: "{{ azure.image }}"
               admin_username: "{{ azure.admin_user }}"
               shutdown: "{{ azure.shutdown }}"
@@ -141,12 +141,31 @@
                    else (demo_existing.bastion_name.value | default(none) is not none
                          or (demo_action == 'up' and 'standing' in demo_roles)) }}
 
-        - name: Apply or destroy
+        # Planned here rather than inside the terraform module, so the plan is in the log in full,
+        # as the terraform-azure action shows it; the module then applies exactly that plan.
+        - name: Plan the change
+          ansible.builtin.command:
+            argv: >-
+              {{ ['terraform', '-chdir=' ~ demo_stack_dir, 'plan', '-input=false', '-no-color',
+                  '-var-file=' ~ demo_cache_dir ~ '/mde-release-demo.tfvars.json', '-out=' ~ demo_cache_dir ~ '/mde-release-demo.tfplan']
+                 + (['-destroy'] if (demo_action == 'down' and 'standing' in demo_roles) else []) }}
+          register: demo_plan
+          changed_when: false
+
+        - name: Show the plan
+          ansible.builtin.debug:
+            msg: "{{ demo_plan.stdout_lines }}"
+
+        - name: Apply the plan
           community.general.terraform:
             project_path: "{{ demo_stack_dir }}"
-            state: "{{ 'absent' if (demo_action == 'down' and 'standing' in demo_roles) else 'present' }}"
-            variables_files: ["{{ demo_cache_dir }}/mde-release-demo.tfvars.json"]
+            plan_file: "{{ demo_cache_dir }}/mde-release-demo.tfplan"
+            state: present
           register: demo_apply
+
+        - name: Show the apply
+          ansible.builtin.debug:
+            msg: "{{ demo_apply.stdout.splitlines() }}"
       always:
         - name: Close the state account's firewall again
           ansible.builtin.command:

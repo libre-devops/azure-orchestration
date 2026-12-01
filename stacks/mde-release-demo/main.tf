@@ -51,6 +51,20 @@ module "rg" {
   ]
 }
 
+# The subnets, carved from the address space in order: no prefix is written by hand.
+module "subnet_calculator" {
+  source  = "libre-devops/subnet-calculator/azurerm"
+  version = "~> 4.0"
+
+  base_cidr = var.network.address_space
+  vnet_name = local.vnet_name
+  subnets = [
+    { name = local.subnet_standing, size = var.network.sizes.standing },
+    { name = local.subnet_test, size = var.network.sizes.test },
+    { name = "AzureBastionSubnet", size = var.network.sizes.bastion },
+  ]
+}
+
 module "network" {
   source  = "libre-devops/network/azurerm"
   version = "~> 5.0"
@@ -60,12 +74,8 @@ module "network" {
   tags              = module.tags.tags
 
   vnet_name     = local.vnet_name
-  address_space = [var.address_space.vnet]
-  subnets = {
-    (local.subnet_standing) = { address_prefixes = [var.address_space.standing] }
-    (local.subnet_test)     = { address_prefixes = [var.address_space.test] }
-    "AzureBastionSubnet"    = { address_prefixes = [var.address_space.bastion] }
-  }
+  address_space = [module.subnet_calculator.base_cidr]
+  subnets       = module.subnet_calculator.network_subnets
 }
 
 # The standing VM: SSH from the bastion only, Katello's HTTPS and the OpenVox server from the test
@@ -88,7 +98,7 @@ module "nsg_standing" {
       protocol                   = "Tcp"
       source_port_range          = "*"
       destination_port_range     = "22"
-      source_address_prefix      = var.address_space.bastion
+      source_address_prefix      = module.subnet_calculator.cidrs_map["AzureBastionSubnet"]
       destination_address_prefix = "*"
       description                = "Ansible and the tunnels, through the bastion."
     }
@@ -99,7 +109,7 @@ module "nsg_standing" {
       protocol                   = "Tcp"
       source_port_range          = "*"
       destination_port_range     = "443"
-      source_address_prefix      = var.address_space.bastion
+      source_address_prefix      = module.subnet_calculator.cidrs_map["AzureBastionSubnet"]
       destination_address_prefix = "*"
       description                = "Katello's API and web UI, through the bastion's tunnel."
     }
@@ -110,7 +120,7 @@ module "nsg_standing" {
       protocol                   = "Tcp"
       source_port_range          = "*"
       destination_port_ranges    = ["443", "8140"]
-      source_address_prefix      = var.address_space.test
+      source_address_prefix      = module.subnet_calculator.cidrs_map[local.subnet_test]
       destination_address_prefix = "*"
       description                = "The test host's content from Katello, and its catalogue from the OpenVox server."
     }
@@ -148,7 +158,7 @@ module "nsg_test" {
       protocol                   = "Tcp"
       source_port_range          = "*"
       destination_port_range     = "22"
-      source_address_prefix      = var.address_space.bastion
+      source_address_prefix      = module.subnet_calculator.cidrs_map["AzureBastionSubnet"]
       destination_address_prefix = "*"
       description                = "Ansible, through the bastion."
     }
@@ -171,7 +181,7 @@ module "nsg_test" {
       source_port_range          = "*"
       destination_port_ranges    = ["443", "8140"]
       source_address_prefix      = "*"
-      destination_address_prefix = var.address_space.standing
+      destination_address_prefix = module.subnet_calculator.cidrs_map[local.subnet_standing]
       description                = "Content from Katello, and catalogues from the OpenVox server."
     }
     # The platform DNS and the instance metadata service stay reachable: Azure allows them unless a
