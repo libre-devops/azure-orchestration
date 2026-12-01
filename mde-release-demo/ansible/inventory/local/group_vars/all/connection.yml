@@ -2,6 +2,14 @@
 # How Ansible reaches the local VMs, and where the demo keeps its files on the control node.
 demo_cache_dir: "{{ (inventory_dir ~ '/../../../../.cache/mde-release-demo') | ansible.builtin.realpath }}"
 ansible_user: "{{ local.admin_user }}"
-ansible_ssh_private_key_file: "{{ demo_cache_dir }}/secrets/id_ed25519"
+demo_secrets_dir: "{{ demo_cache_dir }}/secrets/local"
+ansible_ssh_private_key_file: "{{ demo_secrets_dir }}/id_ed25519"
+# Katello, as the control node reaches it: on its own address, on the libvirt network.
+demo_katello_url: "https://{{ standing.name }}.{{ domain }}"
 ansible_ssh_common_args: >-
   -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile={{ demo_cache_dir }}/known_hosts -o WarnWeakCrypto=no
+demo_control_hosts:
+  - ip: "{{ local.standing_ip }}"
+    names: "{{ ([standing.name] + standing.aliases) | map('regex_replace', '$', '.' ~ domain) | list }}"
+  - ip: "{{ local.test_host_ip }}"
+    names: ["{{ test_host.name }}.{{ domain }}"]

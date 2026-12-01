@@ -9,18 +9,26 @@
     demo_release_repo_dir: "{{ demo_cache_dir }}/ansible-mde-satellite-release"
     demo_release_repo_source: "{{ lookup('ansible.builtin.env', 'MDE_RELEASE_REPO_SOURCE') }}"
   tasks:
-    # The stage reads each package's name and version with it.
+    # The stage reads each package's name and version with it. On Ubuntu (WSL, or GitHub's runners)
+    # it is a package of its own; apt needs the system's Python, not the virtualenv's.
     - name: Look for the rpm command
       ansible.builtin.stat:
         path: /usr/bin/rpm
       register: demo_rpm
 
-    - name: Check the control node has it
-      ansible.builtin.assert:
-        that:
-          - demo_rpm.stat.exists
-        fail_msg: The release playbooks need the rpm command on the control node (apt install rpm, on Ubuntu).
-        quiet: true
+    - name: Install it when it is missing
+      ansible.builtin.apt:
+        name: rpm
+        state: present
+        update_cache: true
+      become: true
+      vars:
+        ansible_python_interpreter: /usr/bin/python3
+      register: demo_rpm_install
+      until: demo_rpm_install is succeeded
+      retries: 5
+      delay: 30
+      when: not demo_rpm.stat.exists
 
     - name: Read what is there now
       ansible.builtin.stat:
@@ -64,3 +72,21 @@
           not the pinned {{ release_repo.commit }}.
         quiet: true
       when: demo_release_repo_source | length == 0
+
+    # The Azure target's firewall rules and egress IP come from LibreDevOpsHelpers, at its pin.
+    - name: Install LibreDevOpsHelpers for the Azure target
+      ansible.builtin.command:
+        argv:
+          - pwsh
+          - -NoProfile
+          - -Command
+          - >-
+            if (-not (Get-Module -ListAvailable LibreDevOpsHelpers | Where-Object Version -EQ '{{ azure.libre_devops_helpers }}')) {
+            Install-PSResource -Name LibreDevOpsHelpers -Version '{{ azure.libre_devops_helpers }}' -TrustRepository -Scope CurrentUser;
+            'installed' }
+      register: demo_ldo_helpers
+      changed_when: "'installed' in demo_ldo_helpers.stdout"
+      until: demo_ldo_helpers is succeeded
+      retries: 5
+      delay: 30
+      when: demo_target | default('local') == 'azure'

@@ -1,6 +1,9 @@
 ---
 # Fetch Katello's CA to the control node, check it against the one on Katello, and show how to trust
 # it in a browser.
+- name: Connect to the target's VMs
+  ansible.builtin.import_playbook: "connect-{{ demo_target }}.yml"
+
 - name: Read Katello's CA on Katello
   hosts: standing
   gather_facts: false

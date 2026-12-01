@@ -7,6 +7,9 @@
   vars:
     demo_step: step-4
 
+- name: Connect to the target's VMs
+  ansible.builtin.import_playbook: "../connect-{{ demo_target }}.yml"
+
 - name: Check the version is the one staged
   hosts: localhost
   gather_facts: false

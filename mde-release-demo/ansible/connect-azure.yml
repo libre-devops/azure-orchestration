@@ -1,0 +1,87 @@
+---
+# Connect the control node to the Azure VMs: Katello's name in its hosts file, the demo's SSH key and
+# secrets from the vault (kept in the cache once fetched), and a bastion tunnel to each VM's SSH and
+# to Katello's HTTPS, each started only when its port is not already open. Every step imports this.
+#
+#   demo_connect_roles    the VMs to connect to (default: every one that exists)
+#   demo_connect_wait     wait for SSH on them, as a new VM boots
+#   demo_connect_enabled  false skips it all (vms-azure.yml, for stop and down)
+- name: Resolve Katello's name to its tunnel
+  ansible.builtin.import_playbook: hosts.yml
+
+- name: Connect to the Azure VMs
+  hosts: localhost
+  gather_facts: false
+  vars:
+    demo_pwsh_import: "Import-Module LibreDevOpsHelpers -RequiredVersion {{ azure.libre_devops_helpers }} -ErrorAction Stop"
+    demo_kv_args: "-ResourceGroup '{{ demo_azure.resource_group }}' -KeyVaultName '{{ demo_azure.key_vault }}'"
+  tasks:
+    - name: Connect
+      when: demo_connect_enabled | default(true) | bool
+      block:
+        - name: Read the Azure CLI's subscription
+          ansible.builtin.command:
+            cmd: az account show --output json
+          register: demo_account
+          changed_when: false
+
+        - name: List the demo's VMs
+          ansible.builtin.command:
+            argv: [az, vm, list, --resource-group, "{{ demo_azure.resource_group }}", --query, "[].name", --output, json]
+          register: demo_vm_list
+          changed_when: false
+
+        - name: Note the VMs to connect to, and their resource ids
+          ansible.builtin.set_fact:
+            demo_connected_roles: >-
+              {{ demo_connect_roles | default(['standing', 'test_host'])
+                 | select('in', demo_azure.vms | dict2items | selectattr('value', 'in', demo_vm_list.stdout | from_json)
+                             | map(attribute='key') | list) | list }}
+            demo_vm_ids: >-
+              {%- set ids = namespace(by_role={}) -%}
+              {%- for role, name in demo_azure.vms.items() -%}
+              {%- set ids.by_role = ids.by_role | combine({role: '/subscriptions/' ~ (demo_account.stdout | from_json).id
+                    ~ '/resourceGroups/' ~ demo_azure.resource_group ~ '/providers/Microsoft.Compute/virtualMachines/' ~ name}) -%}
+              {%- endfor -%}
+              {{ ids.by_role }}
+
+        - name: Check the bastion is open
+          ansible.builtin.command:
+            argv: [az, network, bastion, show, --resource-group, "{{ demo_azure.resource_group }}", --name, "{{ demo_azure.bastion }}",
+                   --query, provisioningState, --output, tsv]
+          register: demo_bastion_state
+          changed_when: false
+          failed_when: demo_bastion_state.stdout | trim != 'Succeeded'
+
+        - name: Fetch the SSH key and the demo's secrets from the vault, once
+          ansible.builtin.include_tasks: tasks/azure_secrets.yml
+          when: >-
+            not (demo_secrets_dir ~ '/id_rsa') is ansible.builtin.file
+            or not (demo_secrets_dir ~ '/secrets.yml') is ansible.builtin.file
+
+        - name: Open the tunnels that are not open
+          ansible.builtin.include_tasks: tasks/azure_tunnel.yml
+          loop: >-
+            {%- set tunnels = namespace(items=[{'name': 'katello_https', 'role': 'standing', 'resource_port': 443}]) -%}
+            {%- for role in demo_connected_roles -%}
+            {%- set tunnels.items = tunnels.items + [{'name': role ~ '_ssh', 'role': role, 'resource_port': 22}] -%}
+            {%- endfor -%}
+            {{ tunnels.items }}
+          loop_control:
+            loop_var: demo_tunnel
+            label: "{{ demo_tunnel.name }}"
+      rescue:
+        - name: Say how to open the bastion when it is missing
+          ansible.builtin.fail:
+            msg: >-
+              {{ 'The bastion ' ~ demo_azure.bastion ~ ' is not open: run just bastion-open, which takes about 12 minutes.'
+                 if (demo_bastion_state.stdout | default('') | trim) != 'Succeeded'
+                 else ansible_failed_result.msg | default('Connecting failed.') }}
+
+- name: Wait for SSH on the VMs
+  hosts: "{{ (demo_connect_roles | default(['standing', 'test_host']) | join(':')) if (demo_connect_wait | default(false) | bool) else 'none' }}"
+  gather_facts: false
+  tasks:
+    - name: Wait for SSH, as the first boot finishes
+      ansible.builtin.wait_for_connection:
+        timeout: 900

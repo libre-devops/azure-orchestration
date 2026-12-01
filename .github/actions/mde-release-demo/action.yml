@@ -1,0 +1,36 @@
+name: MDE release demo - prepare
+description: >-
+  Prepare a job of the mdatp release demo's Azure target: uv, Terraform (without the wrapper, which
+  Ansible's terraform module cannot read), the Azure CLI signed in through OIDC, the run's files from
+  the jobs before, and the demo's tools (just demo-deps). The workflow sets DEMO_TARGET, the ARM_*
+  and TFSTATE_* variables in env.
+runs:
+  using: composite
+  steps:
+    - name: Install uv
+      uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+
+    - name: Install Terraform
+      uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      with:
+        terraform_wrapper: false
+
+    - name: Sign the Azure CLI in
+      uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+      with:
+        client-id: ${{ env.ARM_CLIENT_ID }}
+        tenant-id: ${{ env.ARM_TENANT_ID }}
+        subscription-id: ${{ env.ARM_SUBSCRIPTION_ID }}
+
+    # The run's directory (manifests, snapshots, reports, timings) and its pointer, from the jobs
+    # before. Nothing to fetch in the first job.
+    - name: Fetch the run's files
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      continue-on-error: true
+      with:
+        name: mde-release-demo-run
+        path: .cache/mde-release-demo
+
+    - name: Install the demo's tools
+      shell: bash
+      run: uvx --from "rust-just==${JUST_VERSION}" just demo-deps

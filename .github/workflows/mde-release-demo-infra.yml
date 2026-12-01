@@ -1,0 +1,39 @@
+name: MDE release demo - infrastructure
+
+# The Azure target's standing infrastructure, from CI: the same recipes as on a laptop
+# (just infra-up and so on, with DEMO_TARGET=azure), so no one needs the Terraform state's details on
+# their own machine.
+#
+#   up         make the network, the standing VM, the vault and the bastion, and install Katello and
+#              the OpenVox server (first time about 30 minutes, most of it the bastion and Katello)
+#   bootstrap  configure Katello and the OpenVox server for the demo
+#   start      start the VMs again after a stop or the evening shutdown
+#   stop       stop (deallocate) the VMs; the bastion keeps billing until bastion-close
+#   down       delete everything, the vault purged, so nothing is left billing
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do.
+        type: choice
+        options: [up, bootstrap, start, stop, down]
+        default: up
+
+permissions: {}
+
+concurrency:
+  group: mde-release-demo
+  cancel-in-progress: false
+
+jobs:
+  infra:
+    uses: ./.github/workflows/mde-release-demo-step.yml
+    permissions:
+      id-token: write
+      contents: read
+    with:
+      recipe: ${{ inputs.action == 'bootstrap' && 'bootstrap' || format('infra-{0}', inputs.action) }}
+    secrets:
+      TFSTATE_RESOURCE_GROUP: ${{ secrets.TFSTATE_RESOURCE_GROUP }}
+      TFSTATE_STORAGE_ACCOUNT: ${{ secrets.TFSTATE_STORAGE_ACCOUNT }}
+      TFSTATE_BLOB_CONTAINER: ${{ secrets.TFSTATE_BLOB_CONTAINER }}

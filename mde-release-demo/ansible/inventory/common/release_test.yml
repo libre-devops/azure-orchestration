@@ -1,0 +1,5 @@
+---
+# No route out: the test host reaches only Katello and the OpenVox server.
+mde_linux_checks_online: false
+# Compare with this run's snapshot whenever there is one: a scenario takes it before the change.
+release_test_compare: "{{ (release_test_snapshot_dir ~ '/' ~ inventory_hostname ~ '.json') is ansible.builtin.file }}"

@@ -2,6 +2,7 @@
 hostname: {{ demo_vm.name }}
 fqdn: {{ demo_vm.name }}.{{ domain }}
 prefer_fqdn_over_hostname: true
+{% if demo_target == 'local' %}
 users:
   - name: {{ local.admin_user }}
     groups: [wheel]
@@ -10,6 +11,7 @@ users:
     lock_passwd: true
     ssh_authorized_keys:
       - {{ demo_public_key }}
+{% endif %}
 growpart:
   mode: auto
   devices: ["/"]
@@ -21,6 +23,25 @@ swap:
 # Before anything else runs: no vendor repository, so Katello is the only source.
 bootcmd:
   - [sh, -c, "sed -i 's/^enabled[[:space:]]*=[[:space:]]*1/enabled=0/' /etc/yum.repos.d/*.repo"]
+{% endif %}
+{% if demo_target == 'azure' %}
+# Time from the Hyper-V host's PTP clock, as Microsoft documents for Azure VMs; udev names it
+# /dev/ptp_hyperv. The standing VM keeps the public pool too, through its NAT gateway.
+write_files:
+  - path: /etc/chrony.conf
+    permissions: "0644"
+    content: |
+      refclock PHC /dev/ptp_hyperv poll 3 dpoll -2 offset 0 stratum 2
+{% if demo_vm.role == 'standing' %}
+      pool 2.almalinux.pool.ntp.org iburst
+{% endif %}
+      makestep 1.0 -1
+      driftfile /var/lib/chrony/drift
+      rtcsync
+      logdir /var/log/chrony
+runcmd:
+  - [systemctl, restart, chronyd]
+{% elif demo_vm.role == 'test_host' %}
 # Time from the standing VM, the only server the host can reach.
 ntp:
   enabled: true

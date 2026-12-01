@@ -1,10 +1,11 @@
 ---
-# Settings for the mdatp release demo, in one place. Both targets read them: the local scripts,
-# the Ansible playbooks and, later, the Azure stack. Pins are versions old enough for Renovate's
-# seven-day wait, each with the checksum that proves the download.
+# Settings for the mdatp release demo, in one place. Both targets read them: the Ansible playbooks
+# (through the inventories' group_vars) and, through Ansible, the Azure stack. Pins are versions old
+# enough for Renovate's seven-day wait, each with the checksum that proves the download.
 
-# The demo's DNS domain. .internal is reserved for private use, so it cannot clash with a real one.
-domain: mde-demo.internal
+# Every VM's name is in this domain, on both targets: libvirt's DNS locally, a private DNS zone on
+# Azure. A subdomain of libredevops.org, so certificates can be issued for it if they are ever needed.
+domain: internal.libredevops.org
 
 # The standing VM: Katello and the OpenVox server. foremanctl's development tuning needs at least
 # 4 cores and 10 GB of RAM; the docs ask for 4 GB of swap besides.
@@ -136,3 +137,36 @@ rollback_waivers:
       A downgrade reinstalls the older package's bundled security intelligence, and the test host
       has no route out and no offline definitions mirror to update it from.
     expires: 2027-12-01
+
+# The Azure target (DEMO_TARGET=azure): stacks/mde-release-demo, applied by ansible/vms-azure.yml.
+# Names are <kind>-<short_name>-ldo-<location_short>-<workspace>-<n>, as in the repository's other
+# stacks. The state is in the storage account the TFSTATE_RESOURCE_GROUP, TFSTATE_STORAGE_ACCOUNT and
+# TFSTATE_BLOB_CONTAINER environment variables name, as for the other stacks' pipelines.
+azure:
+  location: uksouth
+  location_short: uks
+  short_name: mrd
+  workspace: dev
+  admin_user: demo
+  address_space:
+    vnet: 10.70.0.0/24
+    standing: 10.70.0.0/27
+    test: 10.70.0.32/27
+    bastion: 10.70.0.64/26
+  # AlmaLinux 9, the same build as the local image, which carries no marketplace plan or terms.
+  image:
+    publisher: almalinux
+    offer: almalinux-x86_64
+    sku: 9-gen2
+    version: 9.9.2026111601
+  # 4 vCPU and 16 GiB, and x86-64-v3, which Katello's EL10 containers need.
+  standing: {size: Standard_D4s_v5, disk_gb: 128}
+  test_host: {size: Standard_D2s_v5, disk_gb: 32}
+  # Both VMs stop (deallocated) every evening, a safety net for a forgotten demo.
+  shutdown: {time: "1900", timezone: GMT Standard Time}
+  # Local ports of the bastion tunnels the steps open: SSH to each VM, and Katello's HTTPS for the
+  # release playbooks' API calls and the web UI.
+  tunnels: {standing_ssh: 2210, test_host_ssh: 2220, katello_https: 8443}
+  # LibreDevOpsHelpers, for the egress IP and the firewall rules on the vault and the state account.
+  # renovate: datasource=custom.powershellgallery depName=LibreDevOpsHelpers
+  libre_devops_helpers: 3.0.1

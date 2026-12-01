@@ -1,0 +1,32 @@
+name: MDE release demo - bastion
+
+# Opens the Azure target's Standard bastion for a demo window (about 12 minutes), or closes it so it
+# stops billing: `just bastion-open` and `just bastion-close` run this.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Open or close the bastion.
+        type: choice
+        options: [open, close]
+        default: open
+
+permissions: {}
+
+concurrency:
+  group: mde-release-demo
+  cancel-in-progress: false
+
+jobs:
+  bastion:
+    uses: ./.github/workflows/mde-release-demo-step.yml
+    permissions:
+      id-token: write
+      contents: read
+    with:
+      recipe: _bastion
+      argument: ${{ inputs.action }}
+    secrets:
+      TFSTATE_RESOURCE_GROUP: ${{ secrets.TFSTATE_RESOURCE_GROUP }}
+      TFSTATE_STORAGE_ACCOUNT: ${{ secrets.TFSTATE_STORAGE_ACCOUNT }}
+      TFSTATE_BLOB_CONTAINER: ${{ secrets.TFSTATE_BLOB_CONTAINER }}

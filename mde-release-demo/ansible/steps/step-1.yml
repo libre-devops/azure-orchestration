@@ -7,6 +7,9 @@
   vars:
     demo_step: step-1
 
+- name: Connect to the target's VMs
+  ansible.builtin.import_playbook: "../connect-{{ demo_target }}.yml"
+
 - name: Remove a test host left over
   ansible.builtin.import_playbook: teardown.yml
 

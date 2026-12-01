@@ -1,0 +1,31 @@
+---
+# One bastion tunnel (demo_tunnel: name, role, resource_port) on its local port from settings.yml,
+# started unless the port is already open. It runs in its own session, so it outlives this run; the
+# bastion closing ends it.
+
+- name: "Look for the tunnel {{ demo_tunnel.name }}"
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: "{{ azure.tunnels[demo_tunnel.name] }}"
+    timeout: 1
+  register: demo_tunnel_open
+  failed_when: false
+
+- name: "Start the tunnel {{ demo_tunnel.name }}"
+  when: demo_tunnel_open.failed | default(false) or demo_tunnel_open.state | default('') != 'started'
+  block:
+    - name: Start it in its own session
+      ansible.builtin.shell:
+        cmd: >-
+          setsid nohup az network bastion tunnel --name {{ demo_azure.bastion | quote }}
+          --resource-group {{ demo_azure.resource_group | quote }}
+          --target-resource-id {{ demo_vm_ids[demo_tunnel.role] | quote }}
+          --resource-port {{ demo_tunnel.resource_port }} --port {{ azure.tunnels[demo_tunnel.name] }}
+          > {{ (demo_cache_dir ~ '/tunnel-' ~ demo_tunnel.name ~ '.log') | quote }} 2>&1 < /dev/null &
+      changed_when: true
+
+    - name: Wait for its port
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ azure.tunnels[demo_tunnel.name] }}"
+        timeout: 120

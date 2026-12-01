@@ -1,0 +1,10 @@
+---
+# The local target needs no connecting: the control node reaches the libvirt network directly. The
+# steps import connect-<target>.yml, so this is here to be imported.
+- name: Connect to the local VMs
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Say there is nothing to connect
+      ansible.builtin.debug:
+        msg: The local VMs are on the libvirt network, which the control node reaches directly.

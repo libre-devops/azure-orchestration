@@ -1,0 +1,198 @@
+---
+# The Azure target's VMs: stacks/mde-release-demo, applied with Terraform through Ansible's own
+# module, so the steps and recipes are the same on both targets.
+#
+#   -e demo_vms_action=up|stop|down|apply    up (default) makes what is missing and starts it; apply
+#                                            only applies the stack, for the bastion's recipes
+#   -e '{"demo_vms_roles": ["test_host"]}'   which VMs: standing (default), test_host or both
+#   -e demo_bastion=open|closed              the bastion; left as it is unless given, except that
+#                                            the first up opens it, as configuring Katello needs it
+#
+# down with the standing VM destroys the whole stack. The state is in the storage account the
+# TFSTATE_RESOURCE_GROUP, TFSTATE_STORAGE_ACCOUNT and TFSTATE_BLOB_CONTAINER environment variables
+# name; LibreDevOpsHelpers opens its firewall to this machine for the run, and closes it again.
+- name: The Azure VMs
+  hosts: localhost
+  gather_facts: false
+  vars:
+    demo_action: "{{ demo_vms_action | default('up') }}"
+    demo_roles: "{{ demo_vms_roles | default(['standing']) }}"
+    demo_stack_dir: "{{ playbook_dir }}/../../stacks/mde-release-demo"
+    demo_pwsh_import: "Import-Module LibreDevOpsHelpers -RequiredVersion {{ azure.libre_devops_helpers }} -ErrorAction Stop"
+    demo_kv_args: "-ResourceGroup '{{ demo_azure.resource_group }}' -KeyVaultName '{{ demo_azure.key_vault }}'"
+    demo_state_args: "-ResourceGroup '{{ demo_state.resource_group }}' -StorageAccountName '{{ demo_state.storage_account }}'"
+    demo_state:
+      resource_group: "{{ lookup('ansible.builtin.env', 'TFSTATE_RESOURCE_GROUP') }}"
+      storage_account: "{{ lookup('ansible.builtin.env', 'TFSTATE_STORAGE_ACCOUNT') }}"
+      container: "{{ lookup('ansible.builtin.env', 'TFSTATE_BLOB_CONTAINER') }}"
+  tasks:
+    - name: Check what was asked, and that the state's location is given
+      ansible.builtin.assert:
+        that:
+          - demo_action in ['up', 'stop', 'down', 'apply']
+          - demo_roles | difference(['standing', 'test_host']) | length == 0
+          - demo_bastion | default('') in ['', 'open', 'closed']
+          - demo_state.values() | select | list | length == 3
+        fail_msg: >-
+          demo_vms_action is up, stop, down or apply, demo_vms_roles a list of standing and test_host, and
+          demo_bastion open or closed; and the environment must name the Terraform state:
+          TFSTATE_RESOURCE_GROUP, TFSTATE_STORAGE_ACCOUNT and TFSTATE_BLOB_CONTAINER.
+        quiet: true
+
+    - name: Read the Azure CLI's subscription
+      ansible.builtin.command:
+        cmd: az account show --output json
+      register: demo_account
+      changed_when: false
+
+    - name: Stop the VMs (deallocated, so only their disks bill)
+      ansible.builtin.command:
+        argv: [az, vm, deallocate, --resource-group, "{{ demo_azure.resource_group }}", --name, "{{ demo_azure.vms[item] }}"]
+      loop: "{{ demo_roles }}"
+      register: demo_deallocate
+      changed_when: demo_deallocate.rc == 0
+      failed_when: demo_deallocate.rc != 0 and 'ResourceNotFound' not in demo_deallocate.stderr
+      when: demo_action == 'stop'
+
+    - name: Apply the stack
+      when: demo_action in ['up', 'down', 'apply']
+      environment:
+        ARM_SUBSCRIPTION_ID: "{{ (demo_account.stdout | from_json).id }}"
+      block:
+        - name: Find this machine's egress IP, with LibreDevOpsHelpers
+          ansible.builtin.command:
+            argv: [pwsh, -NoProfile, -Command, "{{ demo_pwsh_import }}; Get-LdoPublicIpAddress"]
+          register: demo_egress_ip
+          changed_when: false
+
+        - name: Open the state account's firewall to this machine
+          ansible.builtin.command:
+            argv: [pwsh, -NoProfile, -Command,
+                   "{{ demo_pwsh_import }}; Add-LdoStorageCurrentIpRule {{ demo_state_args }}"]
+          changed_when: true
+
+        - name: Initialise the stack on its remote state
+          ansible.builtin.command:
+            argv:
+              - terraform
+              - "-chdir={{ demo_stack_dir }}"
+              - init
+              - -input=false
+              - -reconfigure
+              - "-backend-config=resource_group_name={{ demo_state.resource_group }}"
+              - "-backend-config=storage_account_name={{ demo_state.storage_account }}"
+              - "-backend-config=container_name={{ demo_state.container }}"
+              - "-backend-config=key=mde-release-demo-{{ azure.workspace }}.tfstate"
+              - -backend-config=use_azuread_auth=true
+          register: demo_init
+          changed_when: false
+          until: demo_init is succeeded
+          retries: 5
+          delay: 30
+
+        - name: Read what exists now
+          ansible.builtin.command:
+            argv: [terraform, "-chdir={{ demo_stack_dir }}", output, -json]
+          register: demo_outputs_before
+          changed_when: false
+
+        # A JSON variables file carries the cloud-init documents (multi-line strings) as they are.
+        - name: Write the stack's variables
+          ansible.builtin.copy:
+            dest: "{{ demo_cache_dir }}/mde-release-demo.tfvars.json"
+            mode: "0600"
+            content: "{{ demo_tfvars | to_nice_json }}"
+          vars:
+            demo_existing: "{{ demo_outputs_before.stdout | from_json }}"
+            demo_user_data: templates/cloud-init/user-data.j2
+            demo_tfvars:
+              workspace: "{{ azure.workspace }}"
+              location: "{{ azure.location }}"
+              location_short: "{{ azure.location_short }}"
+              short_name: "{{ azure.short_name }}"
+              domain: "{{ domain }}"
+              address_space: "{{ azure.address_space }}"
+              image: "{{ azure.image }}"
+              admin_username: "{{ azure.admin_user }}"
+              shutdown: "{{ azure.shutdown }}"
+              key_vault_ip_rules: ["{{ demo_egress_ip.stdout | trim }}/32"]
+              standing:
+                name: "{{ standing.name }}"
+                size: "{{ azure.standing.size }}"
+                disk_gb: "{{ azure.standing.disk_gb }}"
+                cloud_init: "{{ lookup('ansible.builtin.template', demo_user_data, template_vars={'demo_vm': {'role': 'standing', 'name': standing.name}}) }}"
+              test_host:
+                name: "{{ test_host.name }}"
+                size: "{{ azure.test_host.size }}"
+                disk_gb: "{{ azure.test_host.disk_gb }}"
+                cloud_init: "{{ lookup('ansible.builtin.template', demo_user_data, template_vars={'demo_vm': {'role': 'test_host', 'name': test_host.name}}) }}"
+              test_host_enabled: >-
+                {{ ('test_host' in demo_roles and demo_action == 'up')
+                   or ('test_host' in (demo_existing.vm_ids.value | default({})) and 'test_host' not in demo_roles) }}
+              bastion_enabled: >-
+                {{ (demo_bastion == 'open') if demo_bastion | default('') | length > 0
+                   else (demo_existing.bastion_name.value | default(none) is not none
+                         or (demo_action == 'up' and 'standing' in demo_roles)) }}
+
+        - name: Apply or destroy
+          community.general.terraform:
+            project_path: "{{ demo_stack_dir }}"
+            state: "{{ 'absent' if (demo_action == 'down' and 'standing' in demo_roles) else 'present' }}"
+            variables_files: ["{{ demo_cache_dir }}/mde-release-demo.tfvars.json"]
+          register: demo_apply
+      always:
+        - name: Close the state account's firewall again
+          ansible.builtin.command:
+            argv: [pwsh, -NoProfile, -Command,
+                   "{{ demo_pwsh_import }}; Remove-LdoStorageCurrentIpRule {{ demo_state_args }} -SoftFail"]
+          changed_when: true
+
+        # The apply let this machine through the vault's firewall (key_vault_ip_rules) to write the
+        # SSH key; close it again, as the other stacks' pipelines do. connect-azure.yml opens it when
+        # it needs to read a secret.
+        - name: Close the vault's firewall again
+          ansible.builtin.command:
+            argv: [pwsh, -NoProfile, -Command,
+                   "{{ demo_pwsh_import }}; Remove-LdoKeyVaultCurrentIpRule {{ demo_kv_args }} -SoftFail"]
+          changed_when: true
+          when: not (demo_action == 'down' and 'standing' in demo_roles)
+
+    - name: Start the VMs that exist but are stopped
+      ansible.builtin.command:
+        argv: [az, vm, start, --resource-group, "{{ demo_azure.resource_group }}", --name, "{{ demo_azure.vms[item] }}"]
+      loop: "{{ demo_roles }}"
+      changed_when: true
+      when: demo_action == 'up'
+
+    - name: Stop every tunnel when the bastion closes
+      ansible.builtin.command:
+        argv: [pkill, -f, "--", "network bastion tunnel --name {{ demo_azure.bastion }} "]
+      register: demo_pkill_all
+      changed_when: demo_pkill_all.rc == 0
+      failed_when: demo_pkill_all.rc > 1
+      when: demo_bastion | default('') == 'closed' or (demo_action == 'down' and 'standing' in demo_roles)
+
+    # Each VM's tunnel ends with it, or the next VM on that port would be sent through a dead one.
+    - name: Stop the tunnels of the VMs that went
+      ansible.builtin.command:
+        argv: [pkill, -f, "--", "network bastion tunnel .*--port {{ azure.tunnels[item ~ '_ssh'] }}"]
+      loop: "{{ demo_roles }}"
+      register: demo_pkill
+      changed_when: demo_pkill.rc == 0
+      failed_when: demo_pkill.rc > 1
+      when: demo_action == 'down'
+
+    - name: Forget the host keys of the VMs that went
+      ansible.builtin.known_hosts:
+        path: "{{ demo_cache_dir }}/known_hosts_azure"
+        name: "[127.0.0.1]:{{ azure.tunnels[item ~ '_ssh'] }}"
+        state: absent
+      loop: "{{ demo_roles }}"
+      when: demo_action == 'down'
+
+- name: Connect to the VMs and wait for SSH
+  ansible.builtin.import_playbook: connect-azure.yml
+  vars:
+    demo_connect_roles: "{{ demo_vms_roles | default(['standing']) }}"
+    demo_connect_enabled: "{{ demo_vms_action | default('up') == 'up' }}"
+    demo_connect_wait: true

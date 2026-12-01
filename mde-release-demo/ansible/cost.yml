@@ -1,0 +1,78 @@
+---
+# What the Azure target costs an hour while it runs, from Azure's public Retail Prices API (no sign-in):
+# the VMs that are running, the NAT gateway and its public IP, and the bastion and its public IP while
+# it is open. Disks bill by the month whether the VMs run or not. Nothing for the local target.
+- name: Show what the Azure target costs
+  hosts: localhost
+  gather_facts: false
+  vars:
+    demo_prices_url: https://prices.azure.com/api/retail/prices
+  tasks:
+    - name: Price the running resources
+      when: demo_target == 'azure'
+      block:
+        - name: List the running VMs and whether the bastion is open
+          ansible.builtin.command:
+            argv: [az, vm, list, --resource-group, "{{ demo_azure.resource_group }}", --show-details,
+                   --query, "[?powerState=='VM running'].{name:name, size:hardwareProfile.vmSize}", --output, json]
+          register: demo_running
+          changed_when: false
+          failed_when: false
+
+        - name: Look for the bastion
+          ansible.builtin.command:
+            argv: [az, network, bastion, show, --resource-group, "{{ demo_azure.resource_group }}", --name, "{{ demo_azure.bastion }}",
+                   --query, name, --output, tsv]
+          register: demo_bastion_show
+          changed_when: false
+          failed_when: false
+
+        - name: Note what runs
+          ansible.builtin.set_fact:
+            demo_cost_items: >-
+              {%- set items = namespace(list=[]) -%}
+              {%- for vm in (demo_running.stdout | default('[]', true) | from_json) -%}
+              {%- set items.list = items.list + [{'label': vm.name ~ ' (' ~ vm.size ~ ')', 'filter':
+                    "serviceName eq 'Virtual Machines' and armRegionName eq '" ~ azure.location ~ "' and armSkuName eq '" ~ vm.size
+                    ~ "' and priceType eq 'Consumption' and skuName eq '" ~ vm.size ~ "'", 'linux': true}] -%}
+              {%- endfor -%}
+              {%- set items.list = items.list + [
+                    {'label': 'NAT gateway', 'filter': "serviceName eq 'NAT Gateway' and armRegionName eq 'Global' and skuName eq 'Standard'
+                      and meterName eq 'Standard Gateway'"},
+                    {'label': 'Public IP (NAT gateway)', 'filter': "serviceName eq 'Virtual Network' and armRegionName eq '" ~ azure.location
+                      ~ "' and meterName eq 'Standard IPv4 Static Public IP'"}] -%}
+              {%- if demo_bastion_show.rc == 0 -%}
+              {%- set items.list = items.list + [
+                    {'label': 'Bastion (Standard)', 'filter': "serviceName eq 'Azure Bastion' and armRegionName eq '" ~ azure.location
+                      ~ "' and skuName eq 'Standard' and meterName eq 'Standard Gateway'"},
+                    {'label': 'Public IP (bastion)', 'filter': "serviceName eq 'Virtual Network' and armRegionName eq '" ~ azure.location
+                      ~ "' and meterName eq 'Standard IPv4 Static Public IP'"}] -%}
+              {%- endif -%}
+              {{ items.list }}
+
+        - name: Look up each price
+          ansible.builtin.uri:
+            url: "{{ demo_prices_url }}?currencyCode=GBP&$filter={{ item.filter | urlencode }}"
+            return_content: true
+          loop: "{{ demo_cost_items }}"
+          loop_control:
+            label: "{{ item.label }}"
+          register: demo_prices
+          until: demo_prices is succeeded
+          retries: 5
+          delay: 10
+
+        - name: Say what it costs an hour
+          vars:
+            demo_rows: >-
+              {%- set rows = namespace(list=[], total=0) -%}
+              {%- for result in demo_prices.results -%}
+              {%- set offers = result.json.Items | selectattr('unitOfMeasure', 'equalto', '1 Hour')
+                    | rejectattr('productName', 'search', 'Windows') | rejectattr('skuName', 'search', 'Spot|Low Priority') | list -%}
+              {%- set price = (offers | first).retailPrice if offers else 0 -%}
+              {%- set rows.total = rows.total + price -%}
+              {%- set rows.list = rows.list + [result.item.label ~ ': £' ~ ('%.4f' | format(price))] -%}
+              {%- endfor -%}
+              {{ {'rows': rows.list, 'total': rows.total} }}
+          ansible.builtin.debug:
+            msg: "{{ demo_rows.rows + ['Running now: about £' ~ ('%.2f' | format(demo_rows.total)) ~ ' an hour, plus the disks by the month.'] }}"

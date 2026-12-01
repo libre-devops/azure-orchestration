@@ -50,7 +50,6 @@ demo_cache := ".cache/mde-release-demo"
 demo_ansible := "mde-release-demo/ansible"
 demo_playbook := "ANSIBLE_CONFIG=" + demo_ansible + "/ansible.cfg uv run --quiet ansible-playbook -i " + demo_ansible + "/inventory/" + demo_target + " -e demo_target=" + demo_target
 demo_vms := demo_playbook + " " + demo_ansible + "/vms-" + demo_target + ".yml"
-demo_secrets := "-e @" + demo_cache + "/secrets/secrets.yml"
 
 # Install the demo's pinned Python tools and collections, and the release playbooks at their pinned tag with their roles.
 demo-deps:
@@ -63,8 +62,9 @@ demo-deps:
 # Make the standing infrastructure (Katello and the OpenVox server) and configure it. Safe to run again.
 infra-up: demo-deps
     {{ demo_vms }}
-    {{ demo_playbook }} {{ demo_secrets }} {{ demo_ansible }}/hosts.yml
-    {{ demo_playbook }} {{ demo_secrets }} {{ demo_ansible }}/standing.yml
+    {{ demo_playbook }} {{ demo_ansible }}/hosts.yml
+    {{ demo_playbook }} {{ demo_ansible }}/standing.yml
+    {{ demo_playbook }} {{ demo_ansible }}/cost.yml
 
 # Delete the standing infrastructure and the test VM.
 infra-down:
@@ -78,16 +78,37 @@ infra-stop:
 # Start the standing infrastructure again, and wait until Katello and the OpenVox server answer.
 infra-start: demo-deps
     {{ demo_vms }}
-    {{ demo_playbook }} {{ demo_secrets }} {{ demo_ansible }}/hosts.yml
-    {{ demo_playbook }} {{ demo_secrets }} {{ demo_ansible }}/wait.yml
+    {{ demo_playbook }} {{ demo_ansible }}/hosts.yml
+    {{ demo_playbook }} {{ demo_ansible }}/wait.yml
+    {{ demo_playbook }} {{ demo_ansible }}/cost.yml
+
+# Open the Azure target's Standard bastion for a demo window (about 12 minutes), through its workflow.
+bastion-open:
+    gh workflow run mde-release-demo-bastion.yml -f action=open
+    just _watch mde-release-demo-bastion.yml
+
+# Close the Azure target's bastion so it stops billing, through its workflow.
+bastion-close:
+    gh workflow run mde-release-demo-bastion.yml -f action=close
+    just _watch mde-release-demo-bastion.yml
+
+# The bastion workflow's own step (Azure only): open or close the bastion, then show what runs.
+_bastion action: demo-deps
+    {{ demo_playbook }} {{ demo_ansible }}/vms-{{ demo_target }}.yml -e demo_vms_action=apply -e 'demo_bastion={{ if action == "open" { "open" } else { "closed" } }}'
+    {{ demo_playbook }} {{ demo_ansible }}/cost.yml
+
+# Follow the newest run of a workflow, and fail if it fails.
+_watch workflow:
+    sleep 5
+    gh run watch "$(gh run list --workflow '{{ workflow }}' --limit 1 --json databaseId -q '.[0].databaseId')" --exit-status
 
 # Configure Katello and the OpenVox server for the demo. Safe to run again. Prints Katello's CA fingerprint.
 bootstrap: demo-deps
-    {{ demo_playbook }} {{ demo_secrets }} {{ demo_ansible }}/bootstrap.yml
+    {{ demo_playbook }} {{ demo_ansible }}/bootstrap.yml
 
-# Show how to browse Katello's web UI (on WSL, forward a local port to it; Ctrl+C to stop). Example: just ui 8443
+# Show how to browse Katello's web UI (locally on WSL, forward port to it; Ctrl+C to stop; on Azure, through the bastion tunnel). Example: just ui 8443
 ui port="8443":
-    {{ demo_playbook }} {{ demo_ansible }}/ui.yml -e 'demo_ui_port={{ port }}'
+    {{ demo_playbook }} {{ demo_ansible }}/ui.yml -e 'demo_ui_local_port={{ port }}'
 
 # Fetch Katello's CA, check it against the one on Katello, and show how to trust it.
 ca:
@@ -95,35 +116,35 @@ ca:
 
 # 1. Build the test VM (no route out, no vendor repository) and start a run, removing any test VM left over.
 step-1:
-    {{ demo_playbook }} {{ demo_secrets }} {{ demo_ansible }}/steps/step-1.yml
+    {{ demo_playbook }} {{ demo_ansible }}/steps/step-1.yml
 
 # 2. Check Katello and the OpenVox server, and show what Katello holds.
 step-2:
-    {{ demo_playbook }} {{ demo_secrets }} {{ demo_ansible }}/steps/step-2.yml
+    {{ demo_playbook }} {{ demo_ansible }}/steps/step-2.yml
 
 # 3. Download and verify a version, and stage it in Katello's Test. Example: just step-3 previous
 step-3 version="latest":
-    {{ demo_playbook }} {{ demo_secrets }} {{ demo_ansible }}/steps/step-3.yml -e 'release_version={{ version }}'
+    {{ demo_playbook }} {{ demo_ansible }}/steps/step-3.yml -e 'release_version={{ version }}'
 
 # 4. Register the test VM (first run), pin the version in the dev environment and run the agent. Example: just step-4 previous
 step-4 version="latest":
-    {{ demo_playbook }} {{ demo_secrets }} {{ demo_ansible }}/steps/step-4.yml -e 'demo_version={{ version }}'
+    {{ demo_playbook }} {{ demo_ansible }}/steps/step-4.yml -e 'demo_version={{ version }}'
 
 # Record the test VM before a change, for step 5 to compare with.
 snapshot:
-    {{ demo_playbook }} {{ demo_secrets }} {{ demo_ansible }}/steps/snapshot.yml
+    {{ demo_playbook }} {{ demo_ansible }}/steps/snapshot.yml
 
 # 5. Run the checks and write the report, compared with the run's snapshot when it has one.
 step-5:
-    {{ demo_playbook }} {{ demo_secrets }} {{ demo_ansible }}/steps/step-5.yml
+    {{ demo_playbook }} {{ demo_ansible }}/steps/step-5.yml
 
-# 6. Release to Prod (type the version, or set DEMO_RELEASE_CONFIRM), and copy OpenVox dev over production.
+# 6. Release to Prod (type the version; DEMO_RELEASE_CONFIRM=<version>, or approved after CI's approval), and copy OpenVox dev over production.
 step-6:
-    {{ demo_playbook }} {{ demo_secrets }} {{ demo_ansible }}/steps/step-6.yml -e "release_confirm=${DEMO_RELEASE_CONFIRM:-}"
+    {{ demo_playbook }} {{ demo_ansible }}/steps/step-6.yml -e "demo_release_confirm=${DEMO_RELEASE_CONFIRM:-}"
 
 # 7. Remove the test VM, its Katello host record and its certificate. The standing infrastructure stays.
 step-7:
-    {{ demo_playbook }} {{ demo_secrets }} {{ demo_ansible }}/steps/step-7.yml
+    {{ demo_playbook }} {{ demo_ansible }}/steps/step-7.yml
 
 # Install the latest mdatp: steps 1 to 7. Example: DEMO_PAUSE=1 just demo-install-mdatp-latest
 demo-install-mdatp-latest: demo-deps

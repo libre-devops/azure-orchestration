@@ -1,0 +1,87 @@
+name: MDE release demo - one step
+
+# Runs one of the demo's recipes against the Azure target, as the mde-release-demo and
+# mde-release-demo-bastion workflows call it: the same `just` recipe as on a laptop, with
+# DEMO_TARGET=azure. The run's directory goes from job to job as the mde-release-demo-run artefact,
+# and the step's "Show now" line goes to the job summary. The environment holds a job for approval
+# when it has reviewers (production before a release, demo-pause between steps in a demo).
+on:
+  workflow_call:
+    inputs:
+      recipe:
+        description: The just recipe, such as step-3.
+        type: string
+        required: true
+      argument:
+        description: Its argument, such as the version for step-3 and step-4.
+        type: string
+        default: ""
+      environment:
+        description: The GitHub environment the job runs in.
+        type: string
+        default: demo
+    secrets:
+      TFSTATE_RESOURCE_GROUP:
+        required: true
+      TFSTATE_STORAGE_ACCOUNT:
+        required: true
+      TFSTATE_BLOB_CONTAINER:
+        required: true
+
+permissions: {}
+
+jobs:
+  run:
+    name: ${{ inputs.recipe }} ${{ inputs.argument }}
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    timeout-minutes: 90
+    environment: ${{ inputs.environment }}
+    env:
+      DEMO_TARGET: azure
+      JUST_VERSION: "1.59.0"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      ARM_USE_OIDC: "true"
+      TFSTATE_RESOURCE_GROUP: ${{ secrets.TFSTATE_RESOURCE_GROUP }}
+      TFSTATE_STORAGE_ACCOUNT: ${{ secrets.TFSTATE_STORAGE_ACCOUNT }}
+      TFSTATE_BLOB_CONTAINER: ${{ secrets.TFSTATE_BLOB_CONTAINER }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare
+        uses: ./.github/actions/mde-release-demo
+
+      # A release in CI is confirmed by the production environment's approval, not by typing.
+      - name: Run ${{ inputs.recipe }}
+        env:
+          RECIPE: ${{ inputs.recipe }}
+          ARGUMENT: ${{ inputs.argument }}
+          DEMO_RELEASE_CONFIRM: approved
+        run: uvx --from "rust-just==${JUST_VERSION}" just "${RECIPE}" ${ARGUMENT:+"${ARGUMENT}"}
+
+      - name: Say what to show
+        if: always()
+        run: |
+          run="$(cat .cache/mde-release-demo/current-run 2>/dev/null || true)"
+          if [ -n "${run}" ] && [ -f "${run}/show-now.md" ]; then
+            { echo "### Show now"; tail -n 1 "${run}/show-now.md"; } >>"${GITHUB_STEP_SUMMARY}"
+          fi
+
+      # Never the secrets: each job reads them from the vault again.
+      - name: Pass the run's files on
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mde-release-demo-run
+          path: |
+            .cache/mde-release-demo/current-run
+            .cache/mde-release-demo/runs/
+          overwrite: true
+          include-hidden-files: true
+          if-no-files-found: ignore

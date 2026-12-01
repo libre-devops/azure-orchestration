@@ -3,6 +3,9 @@
 # server, Vox Pupuli's container, run as a podman quadlet beside it. Safe to run again: it deploys
 # Katello only when Katello does not answer, and changes the server only when its settings change.
 
+- name: Connect to the target's VMs
+  ansible.builtin.import_playbook: "connect-{{ demo_target }}.yml"
+
 - name: Configure the standing VM
   hosts: standing
   become: true

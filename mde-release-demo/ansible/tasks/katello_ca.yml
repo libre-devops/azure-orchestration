@@ -5,7 +5,7 @@
 
 - name: Download Katello's CA
   ansible.builtin.get_url:
-    url: "https://{{ standing.name }}.{{ domain }}/pub/katello-server-ca.crt"
+    url: "{{ demo_katello_url }}/pub/katello-server-ca.crt"
     dest: "{{ demo_cache_dir }}/katello-ca.crt"
     # Checked below against the one on Katello itself.
     validate_certs: false

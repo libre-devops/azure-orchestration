@@ -5,6 +5,9 @@
   vars:
     demo_step: snapshot
 
+- name: Connect to the target's VMs
+  ansible.builtin.import_playbook: "../connect-{{ demo_target }}.yml"
+
 - name: Record the test host
   ansible.builtin.import_playbook: ../../../.cache/mde-release-demo/ansible-mde-satellite-release/playbooks/05-test.yml
   vars:

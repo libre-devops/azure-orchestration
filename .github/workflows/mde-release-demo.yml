@@ -1,0 +1,222 @@
+name: MDE release demo
+
+# One of the demo's scenarios on the Azure target, a job per step, each running its `just step-N`
+# with DEMO_TARGET=azure through the mde-release-demo-step workflow, so a laptop and CI run the same
+# code. The standing infrastructure and the bastion must be up (just infra-up, just bastion-open).
+#
+#   install-latest   steps 1 to 7 with the latest version
+#   install-version  the same with `version`
+#   upgrade-latest   install from_version, snapshot, then stage, install and check the latest
+#   rollback         install the latest (to_version staged first, so a version offering only it
+#                    exists), snapshot, then roll back to to_version
+#
+# Step 6 runs in the production environment, so it waits for its reviewers' approval; with `demo`,
+# every step waits in the demo-pause environment for the presenter. Step 7 always runs.
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: The scenario.
+        type: choice
+        options: [install-latest, install-version, upgrade-latest, rollback]
+        default: install-latest
+      version:
+        description: For install-version, the version, such as 101.26091.0004.
+        type: string
+        default: ""
+      from_version:
+        description: For upgrade-latest, the version to upgrade from (latest, previous or exact).
+        type: string
+        default: previous
+      to_version:
+        description: For rollback, the version to roll back to (previous or exact).
+        type: string
+        default: previous
+      demo:
+        description: Wait for the presenter after every step (the demo-pause environment).
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: mde-release-demo
+  cancel-in-progress: false
+
+jobs:
+  # Which version each step takes, from the scenario.
+  plan:
+    name: Plan the scenario
+    runs-on: ubuntu-latest
+    outputs:
+      stage_first: ${{ steps.plan.outputs.stage_first }}
+      install_first: ${{ steps.plan.outputs.install_first }}
+      stage_second: ${{ steps.plan.outputs.stage_second }}
+      changes: ${{ steps.plan.outputs.changes }}
+      rollback: ${{ steps.plan.outputs.rollback }}
+      environment: ${{ steps.plan.outputs.environment }}
+    steps:
+      - name: Work out the versions
+        id: plan
+        env:
+          SCENARIO: ${{ inputs.scenario }}
+          VERSION: ${{ inputs.version }}
+          FROM: ${{ inputs.from_version }}
+          TO: ${{ inputs.to_version }}
+          DEMO: ${{ inputs.demo }}
+        run: |
+          set -euo pipefail
+          case "${SCENARIO}" in
+            install-latest)  first=latest;      install=latest;  second="";        changes=false; rollback=false ;;
+            install-version) first="${VERSION}"; install="${VERSION}"; second="";     changes=false; rollback=false ;;
+            upgrade-latest)  first="${FROM}";    install="${FROM}";    second=latest;  changes=true;  rollback=false ;;
+            rollback)        first="${TO}";      install=latest;       second="${TO}"; changes=true;  rollback=true ;;
+          esac
+          if [ -z "${first}" ]; then echo "install-version needs a version" >&2; exit 1; fi
+          {
+            echo "stage_first=${first}"; echo "install_first=${install}"; echo "stage_second=${second}"
+            echo "changes=${changes}"; echo "rollback=${rollback}"
+            echo "environment=$([ "${DEMO}" = true ] && echo demo-pause || echo demo)"
+          } >>"${GITHUB_OUTPUT}"
+
+  step-1:
+    needs: plan
+    uses: ./.github/workflows/mde-release-demo-step.yml
+    permissions:
+      id-token: write
+      contents: read
+    with: { recipe: step-1, environment: "${{ needs.plan.outputs.environment }}" }
+    secrets:
+      TFSTATE_RESOURCE_GROUP: ${{ secrets.TFSTATE_RESOURCE_GROUP }}
+      TFSTATE_STORAGE_ACCOUNT: ${{ secrets.TFSTATE_STORAGE_ACCOUNT }}
+      TFSTATE_BLOB_CONTAINER: ${{ secrets.TFSTATE_BLOB_CONTAINER }}
+
+  step-2:
+    needs: [plan, step-1]
+    uses: ./.github/workflows/mde-release-demo-step.yml
+    permissions:
+      id-token: write
+      contents: read
+    with: { recipe: step-2, environment: "${{ needs.plan.outputs.environment }}" }
+    secrets:
+      TFSTATE_RESOURCE_GROUP: ${{ secrets.TFSTATE_RESOURCE_GROUP }}
+      TFSTATE_STORAGE_ACCOUNT: ${{ secrets.TFSTATE_STORAGE_ACCOUNT }}
+      TFSTATE_BLOB_CONTAINER: ${{ secrets.TFSTATE_BLOB_CONTAINER }}
+
+  stage-first:
+    needs: [plan, step-2]
+    uses: ./.github/workflows/mde-release-demo-step.yml
+    permissions:
+      id-token: write
+      contents: read
+    with: { recipe: step-3, argument: "${{ needs.plan.outputs.stage_first }}", environment: "${{ needs.plan.outputs.environment }}" }
+    secrets:
+      TFSTATE_RESOURCE_GROUP: ${{ secrets.TFSTATE_RESOURCE_GROUP }}
+      TFSTATE_STORAGE_ACCOUNT: ${{ secrets.TFSTATE_STORAGE_ACCOUNT }}
+      TFSTATE_BLOB_CONTAINER: ${{ secrets.TFSTATE_BLOB_CONTAINER }}
+
+  # A rollback stages its earlier version first, then the latest it starts from.
+  stage-latest:
+    needs: [plan, stage-first]
+    if: ${{ needs.plan.outputs.rollback == 'true' }}
+    uses: ./.github/workflows/mde-release-demo-step.yml
+    permissions:
+      id-token: write
+      contents: read
+    with: { recipe: step-3, argument: latest, environment: "${{ needs.plan.outputs.environment }}" }
+    secrets:
+      TFSTATE_RESOURCE_GROUP: ${{ secrets.TFSTATE_RESOURCE_GROUP }}
+      TFSTATE_STORAGE_ACCOUNT: ${{ secrets.TFSTATE_STORAGE_ACCOUNT }}
+      TFSTATE_BLOB_CONTAINER: ${{ secrets.TFSTATE_BLOB_CONTAINER }}
+
+  install-first:
+    needs: [plan, stage-first, stage-latest]
+    if: ${{ !failure() && !cancelled() }}
+    uses: ./.github/workflows/mde-release-demo-step.yml
+    permissions:
+      id-token: write
+      contents: read
+    with: { recipe: step-4, argument: "${{ needs.plan.outputs.install_first }}", environment: "${{ needs.plan.outputs.environment }}" }
+    secrets:
+      TFSTATE_RESOURCE_GROUP: ${{ secrets.TFSTATE_RESOURCE_GROUP }}
+      TFSTATE_STORAGE_ACCOUNT: ${{ secrets.TFSTATE_STORAGE_ACCOUNT }}
+      TFSTATE_BLOB_CONTAINER: ${{ secrets.TFSTATE_BLOB_CONTAINER }}
+
+  snapshot:
+    needs: [plan, install-first]
+    if: ${{ !failure() && !cancelled() && needs.plan.outputs.changes == 'true' }}
+    uses: ./.github/workflows/mde-release-demo-step.yml
+    permissions:
+      id-token: write
+      contents: read
+    with: { recipe: snapshot, environment: "${{ needs.plan.outputs.environment }}" }
+    secrets:
+      TFSTATE_RESOURCE_GROUP: ${{ secrets.TFSTATE_RESOURCE_GROUP }}
+      TFSTATE_STORAGE_ACCOUNT: ${{ secrets.TFSTATE_STORAGE_ACCOUNT }}
+      TFSTATE_BLOB_CONTAINER: ${{ secrets.TFSTATE_BLOB_CONTAINER }}
+
+  stage-second:
+    needs: [plan, snapshot]
+    if: ${{ !failure() && !cancelled() && needs.plan.outputs.changes == 'true' }}
+    uses: ./.github/workflows/mde-release-demo-step.yml
+    permissions:
+      id-token: write
+      contents: read
+    with: { recipe: step-3, argument: "${{ needs.plan.outputs.stage_second }}", environment: "${{ needs.plan.outputs.environment }}" }
+    secrets:
+      TFSTATE_RESOURCE_GROUP: ${{ secrets.TFSTATE_RESOURCE_GROUP }}
+      TFSTATE_STORAGE_ACCOUNT: ${{ secrets.TFSTATE_STORAGE_ACCOUNT }}
+      TFSTATE_BLOB_CONTAINER: ${{ secrets.TFSTATE_BLOB_CONTAINER }}
+
+  install-second:
+    needs: [plan, stage-second]
+    if: ${{ !failure() && !cancelled() && needs.plan.outputs.changes == 'true' }}
+    uses: ./.github/workflows/mde-release-demo-step.yml
+    permissions:
+      id-token: write
+      contents: read
+    with: { recipe: step-4, argument: "${{ needs.plan.outputs.stage_second }}", environment: "${{ needs.plan.outputs.environment }}" }
+    secrets:
+      TFSTATE_RESOURCE_GROUP: ${{ secrets.TFSTATE_RESOURCE_GROUP }}
+      TFSTATE_STORAGE_ACCOUNT: ${{ secrets.TFSTATE_STORAGE_ACCOUNT }}
+      TFSTATE_BLOB_CONTAINER: ${{ secrets.TFSTATE_BLOB_CONTAINER }}
+
+  step-5:
+    needs: [plan, install-first, install-second]
+    if: ${{ !failure() && !cancelled() }}
+    uses: ./.github/workflows/mde-release-demo-step.yml
+    permissions:
+      id-token: write
+      contents: read
+    with: { recipe: step-5, environment: "${{ needs.plan.outputs.environment }}" }
+    secrets:
+      TFSTATE_RESOURCE_GROUP: ${{ secrets.TFSTATE_RESOURCE_GROUP }}
+      TFSTATE_STORAGE_ACCOUNT: ${{ secrets.TFSTATE_STORAGE_ACCOUNT }}
+      TFSTATE_BLOB_CONTAINER: ${{ secrets.TFSTATE_BLOB_CONTAINER }}
+
+  # The release waits for the production environment's reviewers, whatever `demo` says.
+  step-6:
+    needs: [plan, step-5]
+    if: ${{ !failure() && !cancelled() }}
+    uses: ./.github/workflows/mde-release-demo-step.yml
+    permissions:
+      id-token: write
+      contents: read
+    with: { recipe: step-6, environment: production }
+    secrets:
+      TFSTATE_RESOURCE_GROUP: ${{ secrets.TFSTATE_RESOURCE_GROUP }}
+      TFSTATE_STORAGE_ACCOUNT: ${{ secrets.TFSTATE_STORAGE_ACCOUNT }}
+      TFSTATE_BLOB_CONTAINER: ${{ secrets.TFSTATE_BLOB_CONTAINER }}
+
+  step-7:
+    needs: [plan, step-1, step-2, stage-first, stage-latest, install-first, snapshot, stage-second, install-second, step-5, step-6]
+    if: ${{ always() && needs.step-1.result != 'skipped' }}
+    uses: ./.github/workflows/mde-release-demo-step.yml
+    permissions:
+      id-token: write
+      contents: read
+    with: { recipe: step-7 }
+    secrets:
+      TFSTATE_RESOURCE_GROUP: ${{ secrets.TFSTATE_RESOURCE_GROUP }}
+      TFSTATE_STORAGE_ACCOUNT: ${{ secrets.TFSTATE_STORAGE_ACCOUNT }}
+      TFSTATE_BLOB_CONTAINER: ${{ secrets.TFSTATE_BLOB_CONTAINER }}

@@ -1,0 +1,29 @@
+---
+# How Ansible reaches the Azure VMs, the names the stack gives their resources, and where the demo
+# keeps its files on the control node.
+demo_cache_dir: "{{ (inventory_dir ~ '/../../../../.cache/mde-release-demo') | ansible.builtin.realpath }}"
+demo_secrets_dir: "{{ demo_cache_dir }}/secrets/azure"
+ansible_user: "{{ azure.admin_user }}"
+ansible_ssh_private_key_file: "{{ demo_secrets_dir }}/id_rsa"
+# Every tunnel is 127.0.0.1, and each new test host has a new key on the same port, so the host
+# keys are kept apart from the local target's and forgotten when a VM goes.
+ansible_ssh_common_args: >-
+  -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile={{ demo_cache_dir }}/known_hosts_azure -o WarnWeakCrypto=no
+
+# Katello, as the control node reaches it: through the bastion tunnel to its HTTPS, by the name on
+# its certificate, which the hosts entry points at the tunnel.
+demo_katello_url: "https://{{ standing.name }}.{{ domain }}:{{ azure.tunnels.katello_https }}"
+demo_control_hosts:
+  - ip: 127.0.0.1
+    names: ["{{ standing.name }}.{{ domain }}"]
+
+# The stack's names, as stacks/mde-release-demo makes them.
+demo_azure_suffix: "{{ azure.short_name }}-ldo-{{ azure.location_short }}-{{ azure.workspace }}"
+demo_azure:
+  resource_group: "rg-{{ demo_azure_suffix }}-001"
+  key_vault: "kv-{{ demo_azure_suffix }}-001"
+  ssh_key_secret: "ssh-{{ demo_azure_suffix }}-001"
+  bastion: "bas-{{ demo_azure_suffix }}-001"
+  vms:
+    standing: "vm-{{ demo_azure_suffix }}-{{ standing.name }}"
+    test_host: "vm-{{ demo_azure_suffix }}-{{ test_host.name }}"

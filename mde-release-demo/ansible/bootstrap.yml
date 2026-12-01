@@ -7,6 +7,9 @@
 # activation key the test host registers with. OpenVox: the dev and production environments with
 # the Forge modules and the Hiera data that classifies test hosts.
 
+- name: Connect to the target's VMs
+  ansible.builtin.import_playbook: "connect-{{ demo_target }}.yml"
+
 - name: Bootstrap Katello and the OpenVox server
   hosts: standing
   become: true

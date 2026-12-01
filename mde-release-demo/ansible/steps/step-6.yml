@@ -1,11 +1,26 @@
 ---
-# Step 6: release. The release playbook asks for the version to be typed, unless release_confirm
-# gives it (in CI, after the environment's approval). Then the OpenVox server's production
-# environment gets dev's code and data, the pin among them.
+# Step 6: release, then give the OpenVox server's production environment dev's code and data, the
+# pin among them.
 - name: Begin step 6
   ansible.builtin.import_playbook: _begin.yml
   vars:
     demo_step: step-6
+
+- name: Connect to the target's VMs
+  ansible.builtin.import_playbook: "../connect-{{ demo_target }}.yml"
+
+# The release playbook asks for the version to be typed, unless release_confirm gives it:
+# DEMO_RELEASE_CONFIRM=<version> gives it, and =approved (in CI, after the production environment's
+# approval) takes it from the release's own manifest.
+- name: Note the confirmation
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Take the version from the manifest when the release was approved
+      ansible.builtin.set_fact:
+        release_confirm: >-
+          {{ ((lookup('ansible.builtin.file', release_artifacts_dir ~ '/manifest.json') | from_json).packages | first).version
+             if demo_release_confirm | default('') == 'approved' else demo_release_confirm | default('') }}
 
 - name: Release to Prod
   ansible.builtin.import_playbook: ../../../.cache/mde-release-demo/ansible-mde-satellite-release/playbooks/06-release.yml

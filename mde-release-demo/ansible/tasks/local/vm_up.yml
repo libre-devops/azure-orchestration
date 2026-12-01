@@ -26,7 +26,7 @@
 
     - name: Write the seed's files
       ansible.builtin.template:
-        src: "templates/local/{{ item }}.j2"
+        src: "templates/cloud-init/{{ item }}.j2"
         dest: "{{ demo_seed.path }}/{{ item }}"
         mode: "0600"
       loop: "{{ ['user-data', 'meta-data'] + (['network-config'] if demo_vm.role == 'test_host' else []) }}"
@@ -51,7 +51,7 @@
     - name: Define the VM
       community.libvirt.virt:
         command: define
-        xml: "{{ lookup('ansible.builtin.template', 'templates/local/domain.xml.j2') }}"
+        xml: "{{ lookup('ansible.builtin.template', 'templates/domain.xml.j2') }}"
 
 - name: "Start it now and at boot: {{ demo_vm.domain }}"
   community.libvirt.virt:
