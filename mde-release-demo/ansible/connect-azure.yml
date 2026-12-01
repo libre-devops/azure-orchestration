@@ -1,7 +1,8 @@
 ---
 # Connect the control node to the Azure VMs: Katello's name in its hosts file, the demo's SSH key and
-# secrets from the vault (kept in the cache once fetched), and a bastion tunnel to each VM's SSH and
-# to Katello's HTTPS, each started only when its port is not already open. Every step imports this.
+# secrets from the vault (kept in the cache once fetched), a bastion tunnel to each VM's SSH and to
+# Katello's HTTPS, each started only when its port is not already open, and Katello's CA. Every step
+# imports this, as each runs in a job of its own in CI.
 #
 #   demo_connect_roles    the VMs to connect to (default: every one that exists)
 #   demo_connect_wait     wait for SSH on them, as a new VM boots
@@ -77,6 +78,26 @@
               {{ 'The bastion ' ~ demo_azure.bastion ~ ' is not open: run just bastion-open, which takes about 12 minutes.'
                  if (demo_bastion_state.stdout | default('') | trim) != 'Succeeded'
                  else ansible_failed_result.msg | default('Connecting failed.') }}
+
+# The release playbooks check Katello's certificate against its CA, which a job on a fresh machine
+# does not have yet: fetched from Katello, through the tunnel, whenever it is missing.
+- name: Read Katello's CA on Katello, when the control node lacks it
+  hosts: "{{ 'standing' if (demo_connect_enabled | default(true) | bool) else 'none' }}"
+  gather_facts: false
+  tasks:
+    - name: Read it
+      ansible.builtin.slurp:
+        src: /etc/pki/ca-trust/source/anchors/katello-server-ca.crt
+      register: demo_katello_ca
+      when: not (demo_cache_dir ~ '/katello-ca.crt') is ansible.builtin.file
+
+- name: Give the control node Katello's CA
+  hosts: "{{ 'localhost' if (demo_connect_enabled | default(true) | bool) else 'none' }}"
+  gather_facts: false
+  tasks:
+    - name: Fetch it and check it
+      ansible.builtin.include_tasks: tasks/katello_ca.yml
+      when: not (demo_cache_dir ~ '/katello-ca.crt') is ansible.builtin.file
 
 - name: Wait for SSH on the VMs
   hosts: >-
