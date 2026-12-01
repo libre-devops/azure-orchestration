@@ -1,0 +1,17 @@
+---
+# Step 5: run the checks and write the report, comparing with the run's snapshot when it has one.
+- name: Begin step 5
+  ansible.builtin.import_playbook: _begin.yml
+  vars:
+    demo_step: step-5
+
+- name: Check the release
+  ansible.builtin.import_playbook: ../../../.cache/mde-release-demo/ansible-mde-satellite-release/playbooks/05-test.yml
+  vars:
+    release_test_phase: check
+
+- name: End step 5
+  ansible.builtin.import_playbook: _end.yml
+  vars:
+    demo_step: step-5
+    demo_show: "the report: {{ release_artifacts_dir }}/test-results/test-results.html"

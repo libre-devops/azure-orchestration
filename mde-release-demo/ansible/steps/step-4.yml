@@ -1,0 +1,41 @@
+---
+# Step 4: on its first run, register the test host to Katello and make it an agent of the OpenVox
+# server; then pin the release in the dev environment's Hiera data, run the agent, and check the
+# version installed. demo_version must be the version step 3 staged.
+- name: Begin step 4
+  ansible.builtin.import_playbook: _begin.yml
+  vars:
+    demo_step: step-4
+
+- name: Check the version is the one staged
+  hosts: localhost
+  gather_facts: false
+  vars:
+    demo_manifest: "{{ lookup('ansible.builtin.file', release_artifacts_dir ~ '/manifest.json', errors='ignore') | default('{}', true) | from_json }}"
+  tasks:
+    - name: Check step 3 staged it
+      ansible.builtin.assert:
+        that:
+          - demo_manifest.stages.staged is defined
+          - >-
+            demo_version in [demo_manifest.requested_version]
+            + (demo_manifest.packages | map(attribute='version') | list)
+        fail_msg: >-
+          Step 3 staged {{ demo_manifest.requested_version | default('nothing') }}
+          ({{ demo_manifest.packages | default([]) | map(attribute='version') | join(', ') }}), not {{ demo_version }}.
+          Run just step-3 {{ demo_version }} first.
+        quiet: true
+
+- name: Register the test host (first run only)
+  ansible.builtin.import_playbook: ../register.yml
+
+- name: Install the release through the OpenVox server
+  ansible.builtin.import_playbook: ../../../.cache/mde-release-demo/ansible-mde-satellite-release/playbooks/05-test.yml
+  vars:
+    release_test_phase: install
+
+- name: End step 4
+  ansible.builtin.import_playbook: _end.yml
+  vars:
+    demo_step: step-4
+    demo_show: "Katello: Hosts, the test host, its Packages and Content view; the pin in the dev environment's Hiera data"

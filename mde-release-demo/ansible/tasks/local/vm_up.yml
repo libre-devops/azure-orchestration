@@ -1,0 +1,61 @@
+---
+# One VM (demo_vm), made if missing and started: a disk on the cached image, a cloud-init seed
+# and the domain. A VM that exists is only started; its seed is not remade.
+
+- name: "List the VMs libvirt knows, for {{ demo_vm.domain }}"
+  community.libvirt.virt:
+    command: list_vms
+  become: true
+  register: demo_domains
+
+- name: "Make the VM {{ demo_vm.domain }}"
+  when: demo_vm.domain not in demo_domains.list_vms
+  become: true
+  block:
+    - name: Make its disk, on the cached image
+      ansible.builtin.command:
+        argv: [qemu-img, create, -q, -f, qcow2, -F, qcow2, -b, "{{ demo_images_dir }}/{{ demo_image_file }}",
+               "{{ demo_images_dir }}/{{ demo_vm.domain }}.qcow2", "{{ demo_vm.settings.disk_gib }}G"]
+        creates: "{{ demo_images_dir }}/{{ demo_vm.domain }}.qcow2"
+
+    - name: Make a working directory for the seed
+      ansible.builtin.tempfile:
+        state: directory
+        suffix: .seed
+      register: demo_seed
+
+    - name: Write the seed's files
+      ansible.builtin.template:
+        src: "templates/local/{{ item }}.j2"
+        dest: "{{ demo_seed.path }}/{{ item }}"
+        mode: "0600"
+      loop: "{{ ['user-data', 'meta-data'] + (['network-config'] if demo_vm.role == 'test_host' else []) }}"
+
+    # Always new, so a seed left by an interrupted run never carries old settings.
+    - name: Make the seed
+      community.general.iso_create:
+        src_files: "{{ (['user-data', 'meta-data'] + (['network-config'] if demo_vm.role == 'test_host' else []))
+                       | map('regex_replace', '^', demo_seed.path ~ '/') | list }}"
+        dest_iso: "{{ demo_images_dir }}/{{ demo_vm.domain }}-seed.iso"
+        vol_ident: cidata
+        # Level 4 allows names such as user-data, which levels 1 to 3 refuse.
+        interchange_level: 4
+        joliet: 3
+        rock_ridge: "1.09"
+
+    - name: Remove the working directory
+      ansible.builtin.file:
+        path: "{{ demo_seed.path }}"
+        state: absent
+
+    - name: Define the VM
+      community.libvirt.virt:
+        command: define
+        xml: "{{ lookup('ansible.builtin.template', 'templates/local/domain.xml.j2') }}"
+
+- name: "Start it now and at boot: {{ demo_vm.domain }}"
+  community.libvirt.virt:
+    name: "{{ demo_vm.domain }}"
+    state: running
+    autostart: true
+  become: true

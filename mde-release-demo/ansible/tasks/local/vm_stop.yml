@@ -1,0 +1,27 @@
+---
+# One VM (demo_vm), shut down cleanly if it runs.
+
+- name: "Read the state of {{ demo_vm.domain }}"
+  community.libvirt.virt:
+    command: list_vms
+    state: running
+  become: true
+  register: demo_running
+
+- name: "Shut down the VM {{ demo_vm.domain }}"
+  when: demo_vm.domain in demo_running.list_vms
+  become: true
+  block:
+    - name: Ask it to shut down
+      community.libvirt.virt:
+        name: "{{ demo_vm.domain }}"
+        state: shutdown
+
+    - name: Wait until it has
+      community.libvirt.virt:
+        name: "{{ demo_vm.domain }}"
+        command: status
+      register: demo_status
+      until: demo_status.status == 'shutdown'
+      retries: 60
+      delay: 5

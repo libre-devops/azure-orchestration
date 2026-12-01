@@ -2,6 +2,12 @@
 # The operating system's repositories in Katello: the signing key (the image's, checked by its
 # fingerprint), the product and the on-demand repositories, synced when they are new.
 
+- name: Make the working directory
+  ansible.builtin.file:
+    path: /var/tmp/mde-release-demo
+    state: directory
+    mode: "0755"
+
 - name: Download the operating system's signing key
   ansible.builtin.get_url:
     url: "{{ image.signing_key }}"

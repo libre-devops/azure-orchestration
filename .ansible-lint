@@ -7,3 +7,6 @@ exclude_paths:
   - .venv/
   - stacks/
   - .trivyignore.yaml
+# The steps import the target's VM playbook by name (vms-<target>.yml), which the recipes pass.
+extra_vars:
+  demo_target: local

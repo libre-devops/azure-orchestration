@@ -7,8 +7,6 @@
 - name: Register the test host to Katello and the OpenVox server
   hosts: test_host
   become: true
-  vars_files:
-    - ../settings.yml
   vars:
     demo_katello: "{{ standing.name }}.{{ domain }}"
     demo_openvox: "{{ standing.aliases[0] }}.{{ domain }}"

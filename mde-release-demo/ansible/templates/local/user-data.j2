@@ -1,0 +1,29 @@
+#cloud-config
+hostname: {{ demo_vm.name }}
+fqdn: {{ demo_vm.name }}.{{ domain }}
+prefer_fqdn_over_hostname: true
+users:
+  - name: {{ local.admin_user }}
+    groups: [wheel]
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    shell: /bin/bash
+    lock_passwd: true
+    ssh_authorized_keys:
+      - {{ demo_public_key }}
+growpart:
+  mode: auto
+  devices: ["/"]
+{% if demo_vm.role == 'standing' %}
+swap:
+  filename: /swapfile
+  size: {{ standing.swap_mib * 1024 * 1024 }}
+{% else %}
+# Before anything else runs: no vendor repository, so Katello is the only source.
+bootcmd:
+  - [sh, -c, "sed -i 's/^enabled[[:space:]]*=[[:space:]]*1/enabled=0/' /etc/yum.repos.d/*.repo"]
+# Time from the standing VM, the only server the host can reach.
+ntp:
+  enabled: true
+  ntp_client: chrony
+  servers: [{{ standing.name }}.{{ domain }}]
+{% endif %}

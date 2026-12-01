@@ -1,0 +1,52 @@
+---
+# Step 6: release. The release playbook asks for the version to be typed, unless release_confirm
+# gives it (in CI, after the environment's approval). Then the OpenVox server's production
+# environment gets dev's code and data, the pin among them.
+- name: Begin step 6
+  ansible.builtin.import_playbook: _begin.yml
+  vars:
+    demo_step: step-6
+
+- name: Release to Prod
+  ansible.builtin.import_playbook: ../../../.cache/mde-release-demo/ansible-mde-satellite-release/playbooks/06-release.yml
+
+- name: Copy dev over production on the OpenVox server
+  hosts: standing
+  gather_facts: false
+  become: true
+  vars:
+    demo_environments: /srv/openvox/code/environments
+  tasks:
+    - name: Install rsync
+      ansible.builtin.dnf:
+        name: rsync
+        state: present
+      register: demo_rsync
+      until: demo_rsync is succeeded
+      retries: 5
+      delay: 30
+
+    - name: Copy dev over production
+      ansible.builtin.command:
+        argv:
+          - rsync
+          - --archive
+          - --delete
+          - --itemize-changes
+          - "{{ demo_environments }}/{{ openvox_environments[0] }}/"
+          - "{{ demo_environments }}/{{ openvox_environments[1] }}/"
+      register: demo_copy
+      changed_when: demo_copy.stdout | length > 0
+      notify: Label what was copied for the server's container
+
+  handlers:
+    - name: Label what was copied for the server's container
+      ansible.builtin.command:
+        argv: [restorecon, -R, "{{ demo_environments }}/{{ openvox_environments[1] }}"]
+      changed_when: true
+
+- name: End step 6
+  ansible.builtin.import_playbook: _end.yml
+  vars:
+    demo_step: step-6
+    demo_show: "Katello: the content view version in Prod, with the test summary in its description"

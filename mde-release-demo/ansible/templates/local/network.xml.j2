@@ -1,0 +1,22 @@
+<network>
+  <name>{{ local.network }}</name>
+  <forward mode='nat'/>
+  <bridge name='{{ local.bridge }}' stp='on' delay='0'/>
+  <domain name='{{ domain }}' localOnly='yes'/>
+  <dns>
+    <host ip='{{ local.standing_ip }}'>
+      <hostname>{{ standing.name }}.{{ domain }}</hostname>
+{% for alias in standing.aliases %}
+      <hostname>{{ alias }}.{{ domain }}</hostname>
+{% endfor %}
+    </host>
+    <host ip='{{ local.test_host_ip }}'><hostname>{{ test_host.name }}.{{ domain }}</hostname></host>
+  </dns>
+  <ip address='{{ local.subnet }}.1' netmask='255.255.255.0'>
+    <dhcp>
+      <range start='{{ local.subnet }}.100' end='{{ local.subnet }}.199'/>
+      <host mac='{{ local.standing_mac }}' name='{{ standing.name }}' ip='{{ local.standing_ip }}'/>
+      <host mac='{{ local.test_host_mac }}' name='{{ test_host.name }}' ip='{{ local.test_host_ip }}'/>
+    </dhcp>
+  </ip>
+</network>

@@ -1,0 +1,51 @@
+---
+# Step 3: start a release in the current run, in a directory of its own (so a scenario can stage
+# one version after another without starting the manifest again), then download and verify it
+# (release_version: latest, previous or an exact version) and stage it in Katello's Test.
+- name: Begin step 3
+  ansible.builtin.import_playbook: _begin.yml
+  vars:
+    demo_step: step-3
+
+- name: Start a release in the current run
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Check there is a run (step 1 starts one)
+      ansible.builtin.assert:
+        that:
+          - demo_run_dir | length > 0
+        fail_msg: No current run. Start one with just step-1.
+        quiet: true
+
+    - name: Find the run's releases so far
+      ansible.builtin.find:
+        paths: "{{ demo_run_dir }}/releases"
+        file_type: directory
+      register: demo_releases
+
+    - name: Make the release's directory
+      ansible.builtin.file:
+        path: "{{ demo_run_dir }}/releases/{{ '%02d' | format(demo_releases.matched + 1) }}-{{ release_version }}"
+        state: directory
+        mode: "0755"
+      register: demo_release_dir
+
+    - name: Make it the current release
+      ansible.builtin.copy:
+        content: "{{ demo_release_dir.path }}\n"
+        dest: "{{ demo_run_dir }}/current-release"
+        mode: "0644"
+
+- name: Download and verify the release
+  ansible.builtin.import_playbook: ../../../.cache/mde-release-demo/ansible-mde-satellite-release/playbooks/01-download.yml
+
+- name: Stage it in Katello's Test
+  ansible.builtin.import_playbook: ../../../.cache/mde-release-demo/ansible-mde-satellite-release/playbooks/02-stage.yml
+
+- name: End step 3
+  ansible.builtin.import_playbook: _end.yml
+  vars:
+    demo_step: step-3
+    demo_version: "{{ release_version }}"
+    demo_show: "Katello: Content, Content Views, MDE release: the version in Test, and Content, Products, its package"

@@ -1,0 +1,81 @@
+---
+# The local target's VMs on libvirt (qemu:///system), from AlmaLinux 9's cloud image with a
+# cloud-init seed: a NAT network with its own DNS, the standing VM for Katello and the OpenVox
+# server, and the test host, which has no route out and every vendor repository disabled from its
+# first boot, so Katello is its only source.
+#
+#   -e demo_vms_action=up|stop|down          up (default) makes what is missing and starts it
+#   -e '{"demo_vms_roles": ["test_host"]}'   which VMs: standing (default), test_host or both
+#
+# down removes each VM and its disks, and the network with the standing VM; the cached image stays.
+- name: The local VMs
+  hosts: vmhost
+  gather_facts: false
+  vars:
+    demo_images_dir: /var/lib/libvirt/images
+    demo_image_file: "{{ image.url | basename }}"
+  tasks:
+    - name: Check what was asked
+      ansible.builtin.assert:
+        that:
+          - demo_vms_action | default('up') in ['up', 'stop', 'down']
+          - demo_vms_roles | default(['standing']) | difference(['standing', 'test_host']) | length == 0
+        fail_msg: demo_vms_action is up, stop or down, and demo_vms_roles a list of standing and test_host.
+        quiet: true
+
+    - name: Install libvirt and what its Ansible modules need
+      ansible.builtin.apt:
+        name: [libvirt-daemon-system, qemu-system-x86, qemu-utils, gnupg, python3-libvirt, python3-lxml, python3-pycdlib]
+        state: present
+      become: true
+      register: demo_packages
+      until: demo_packages is succeeded
+      retries: 5
+      delay: 30
+
+    - name: Prepare the libvirt host
+      ansible.builtin.include_tasks: tasks/local/prepare.yml
+      when: demo_vms_action | default('up') == 'up'
+
+    - name: Act on each VM
+      ansible.builtin.include_tasks: "tasks/local/vm_{{ demo_vms_action | default('up') }}.yml"
+      loop: "{{ demo_vms_roles | default(['standing']) }}"
+      loop_control:
+        loop_var: demo_role
+      vars:
+        demo_vm:
+          role: "{{ demo_role }}"
+          name: "{{ lookup('ansible.builtin.vars', demo_role).name }}"
+          domain: "mde-demo-{{ lookup('ansible.builtin.vars', demo_role).name }}"
+          ip: "{{ local[demo_role ~ '_ip'] }}"
+          mac: "{{ local[demo_role ~ '_mac'] }}"
+          settings: "{{ lookup('ansible.builtin.vars', demo_role) }}"
+
+    - name: Remove the network with the standing VM
+      when: demo_vms_action | default('up') == 'down' and 'standing' in demo_vms_roles | default(['standing'])
+      become: true
+      block:
+        - name: List the networks
+          community.libvirt.virt_net:
+            command: list_nets
+          register: demo_networks
+
+        - name: Stop the network
+          community.libvirt.virt_net:
+            name: "{{ local.network }}"
+            state: inactive
+          when: local.network in demo_networks.list_nets
+
+        - name: Remove its definition
+          community.libvirt.virt_net:
+            name: "{{ local.network }}"
+            command: undefine
+          when: local.network in demo_networks.list_nets
+
+- name: Wait for the VMs to answer on SSH
+  hosts: "{{ (demo_vms_roles | default(['standing']) | join(':')) if demo_vms_action | default('up') == 'up' else 'none' }}"
+  gather_facts: false
+  tasks:
+    - name: Wait for SSH, as the first boot finishes
+      ansible.builtin.wait_for_connection:
+        timeout: 600

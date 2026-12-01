@@ -1,0 +1,63 @@
+---
+# Step 1: build the test host (no route out, no vendor repository), removing any left over, and
+# start a run. Every later step keeps its files in the run's directory, named after DEMO_SCENARIO
+# (or manual).
+- name: Begin step 1
+  ansible.builtin.import_playbook: _begin.yml
+  vars:
+    demo_step: step-1
+
+- name: Remove a test host left over
+  ansible.builtin.import_playbook: teardown.yml
+
+- name: Build the test host
+  ansible.builtin.import_playbook: "../vms-{{ demo_target }}.yml"
+  vars:
+    demo_vms_action: up
+    demo_vms_roles: [test_host]
+
+- name: Start a run
+  hosts: localhost
+  gather_facts: false
+  vars:
+    demo_new_run: >-
+      {{ demo_cache_dir }}/runs/{{ now(utc=true).strftime('%Y%m%dT%H%M%SZ') }}-{{
+      lookup('ansible.builtin.env', 'DEMO_SCENARIO') | default('manual', true) }}
+  tasks:
+    - name: Make the run's directory
+      ansible.builtin.file:
+        path: "{{ demo_new_run }}"
+        state: directory
+        mode: "0755"
+
+    - name: Make it the current run
+      ansible.builtin.copy:
+        content: "{{ demo_new_run }}\n"
+        dest: "{{ demo_cache_dir }}/current-run"
+        mode: "0644"
+
+- name: Check the test host
+  hosts: test_host
+  gather_facts: true
+  tasks:
+    - name: Check it has no vendor repository enabled
+      ansible.builtin.command:
+        cmd: dnf -q repolist --enabled
+      register: demo_repolist
+      changed_when: false
+
+    - name: Say so
+      ansible.builtin.assert:
+        that:
+          - demo_repolist.stdout_lines | length <= 1
+          - ansible_facts.default_ipv4 | default({}) | length == 0
+        fail_msg: >-
+          The test host should start with no repository enabled and no default route: repositories
+          {{ demo_repolist.stdout_lines }}, default route {{ ansible_facts.default_ipv4 | default({}) }}.
+        success_msg: "{{ ansible_facts.fqdn }}: AlmaLinux {{ ansible_facts.distribution_version }}, no repository enabled, no route out."
+
+- name: End step 1
+  ansible.builtin.import_playbook: _end.yml
+  vars:
+    demo_step: step-1
+    demo_show: the test VM, with no repository and no route out

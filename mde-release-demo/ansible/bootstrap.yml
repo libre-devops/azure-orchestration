@@ -10,8 +10,6 @@
 - name: Bootstrap Katello and the OpenVox server
   hosts: standing
   become: true
-  vars_files:
-    - ../settings.yml
   vars:
     demo_fqdn: "{{ standing.name }}.{{ domain }}"
     demo_cv: "{{ content.content_view }}"

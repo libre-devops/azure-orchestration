@@ -3,8 +3,6 @@
 - name: Wait for the standing services
   hosts: standing
   gather_facts: false
-  vars_files:
-    - ../settings.yml
   tasks:
     - name: Wait for Katello to answer
       ansible.builtin.uri:

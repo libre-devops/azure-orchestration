@@ -1,0 +1,11 @@
+# An address with no gateway: Katello and the OpenVox server are on the same subnet, and nothing
+# else is reachable.
+version: 2
+ethernets:
+  primary:
+    match:
+      macaddress: "{{ demo_vm.mac }}"
+    addresses: [{{ demo_vm.ip }}/24]
+    nameservers:
+      addresses: [{{ local.subnet }}.1]
+      search: [{{ domain }}]

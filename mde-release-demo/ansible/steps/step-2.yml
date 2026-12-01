@@ -1,0 +1,81 @@
+---
+# Step 2: check Katello and the OpenVox server answer, give the control node Katello's CA for the
+# release playbooks (checked against the one on Katello), and show what Katello holds.
+- name: Begin step 2
+  ansible.builtin.import_playbook: _begin.yml
+  vars:
+    demo_step: step-2
+
+- name: Check the standing services
+  hosts: standing
+  gather_facts: false
+  become: true
+  vars:
+    demo_katello: "{{ standing.name }}.{{ domain }}"
+  module_defaults:
+    group/theforeman.foreman.foreman:
+      server_url: "https://{{ demo_katello }}"
+      username: "{{ foreman.admin_user }}"
+      password: "{{ katello_admin_password }}"
+      organization: "{{ foreman.organization }}"
+  environment:
+    REQUESTS_CA_BUNDLE: /etc/pki/tls/certs/ca-bundle.crt
+  tasks:
+    - name: Ask Katello for its services' status
+      ansible.builtin.uri:
+        url: "https://{{ demo_katello }}/api/v2/ping"
+        user: "{{ foreman.admin_user }}"
+        password: "{{ katello_admin_password }}"
+        force_basic_auth: true
+      register: demo_ping
+      no_log: true
+
+    - name: Check every service is ok
+      ansible.builtin.assert:
+        that:
+          - demo_failing | length == 0
+        fail_msg: "Katello services not ok: {{ demo_failing }}"
+        success_msg: "Katello: {{ demo_ping.json.results.katello.services | length }} services ok."
+      vars:
+        demo_failing: >-
+          {{ demo_ping.json.results.katello.services | dict2items | rejectattr('value.status', 'equalto', 'ok')
+             | map(attribute='key') | list }}
+
+    - name: Ask the OpenVox server for its status
+      ansible.builtin.uri:
+        url: "https://{{ standing.aliases[0] }}.{{ domain }}:{{ openvox_server.port }}/status/v1/simple"
+        ca_path: /srv/openvox/ca/ca_crt.pem
+        return_content: true
+      register: demo_openvox
+      failed_when: demo_openvox.content != 'running'
+
+    - name: List the content view's versions
+      theforeman.foreman.content_view_version_info:
+        content_view: "{{ content.content_view.name }}"
+      register: demo_versions
+
+    - name: Show where each version is
+      ansible.builtin.debug:
+        msg: >-
+          {{ demo_versions.content_view_versions | selectattr('environments')
+             | map(attribute='version') | zip(demo_versions.content_view_versions | selectattr('environments')
+             | map(attribute='environments') | map('map', attribute='name') | map('join', ', '))
+             | map('join', ': ') | list }}
+
+    - name: Read Katello's CA
+      ansible.builtin.slurp:
+        src: /etc/pki/ca-trust/source/anchors/katello-server-ca.crt
+      register: demo_katello_ca
+
+- name: Give the control node Katello's CA
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Fetch it and check it
+      ansible.builtin.import_tasks: ../tasks/katello_ca.yml
+
+- name: End step 2
+  ansible.builtin.import_playbook: _end.yml
+  vars:
+    demo_step: step-2
+    demo_show: "Katello: Monitor, Dashboard; Content, Products and Content Views; the OpenVox server's status"

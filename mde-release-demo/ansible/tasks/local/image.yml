@@ -1,0 +1,66 @@
+---
+# Download AlmaLinux's cloud image only after checking AlmaLinux's signature on its CHECKSUM file,
+# by the key's fingerprint, and that the file lists the pinned SHA-256; the download is then checked
+# against that SHA-256.
+
+- name: Make a working directory with its own keyring
+  ansible.builtin.tempfile:
+    state: directory
+    suffix: .image
+  register: demo_image_work
+
+- name: Verify and download
+  block:
+    - name: Download the signing key, the CHECKSUM file and its signature
+      ansible.builtin.get_url:
+        url: "{{ item.url }}"
+        dest: "{{ demo_image_work.path }}/{{ item.file }}"
+        mode: "0600"
+      loop:
+        - { url: "{{ image.signing_key }}", file: key }
+        - { url: "{{ image.checksums }}", file: CHECKSUM }
+        - { url: "{{ image.signature }}", file: CHECKSUM.asc }
+      loop_control:
+        label: "{{ item.file }}"
+      register: demo_image_files
+      until: demo_image_files is succeeded
+      retries: 5
+      delay: 15
+
+    - name: Import the key into the working keyring
+      ansible.builtin.command:
+        argv: [gpg, --batch, --quiet, --homedir, "{{ demo_image_work.path }}", --import, "{{ demo_image_work.path }}/key"]
+      changed_when: false
+
+    - name: Check the signature
+      ansible.builtin.command:
+        argv: [gpg, --batch, --homedir, "{{ demo_image_work.path }}", --status-fd, "1", --verify,
+               "{{ demo_image_work.path }}/CHECKSUM.asc", "{{ demo_image_work.path }}/CHECKSUM"]
+      register: demo_image_signature
+      changed_when: false
+
+    - name: Check it is AlmaLinux's key and the pinned SHA-256 is listed
+      ansible.builtin.assert:
+        that:
+          - demo_image_signature.stdout is search('VALIDSIG .* ' ~ image.fingerprint ~ '$', multiline=true)
+          - (image.sha256 ~ '  ' ~ demo_image_file) in lookup('ansible.builtin.file', demo_image_work.path ~ '/CHECKSUM').splitlines()
+        fail_msg: >-
+          CHECKSUM is not signed by AlmaLinux's key {{ image.fingerprint }}, or does not list
+          {{ image.sha256 }} for {{ demo_image_file }}.
+        quiet: true
+
+    - name: Download the image, checked against the pinned SHA-256
+      ansible.builtin.get_url:
+        url: "{{ image.url }}"
+        dest: "{{ demo_cache_dir }}/images/{{ demo_image_file }}"
+        checksum: "sha256:{{ image.sha256 }}"
+        mode: "0644"
+      register: demo_image_download
+      until: demo_image_download is succeeded
+      retries: 5
+      delay: 30
+  always:
+    - name: Remove the working directory
+      ansible.builtin.file:
+        path: "{{ demo_image_work.path }}"
+        state: absent

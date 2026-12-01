@@ -1,0 +1,29 @@
+---
+# The end of a step (demo_step): its time in the run's timings.jsonl, and what to show the audience
+# (demo_show) in show-now.md and the output.
+- name: End a step
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Record the step's time
+      when: demo_run_dir | length > 0
+      ansible.builtin.lineinfile:
+        path: "{{ demo_run_dir }}/timings.jsonl"
+        line: >-
+          {{ {'step': demo_step, 'started': demo_step_started | int,
+              'seconds': (lookup('ansible.builtin.pipe', 'date +%s') | int) - (demo_step_started | int)}
+             | combine({'version': demo_version} if demo_version is defined else {}) | to_json }}
+        create: true
+        mode: "0644"
+
+    - name: Record what to show
+      when: demo_run_dir | length > 0
+      ansible.builtin.lineinfile:
+        path: "{{ demo_run_dir }}/show-now.md"
+        line: "- **{{ demo_step }}**: {{ demo_show }}"
+        create: true
+        mode: "0644"
+
+    - name: Say what to show
+      ansible.builtin.debug:
+        msg: "Show now: {{ demo_show }}"

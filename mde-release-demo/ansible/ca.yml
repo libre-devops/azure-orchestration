@@ -1,0 +1,27 @@
+---
+# Fetch Katello's CA to the control node, check it against the one on Katello, and show how to trust
+# it in a browser.
+- name: Read Katello's CA on Katello
+  hosts: standing
+  gather_facts: false
+  tasks:
+    - name: Read it
+      ansible.builtin.slurp:
+        src: /etc/pki/ca-trust/source/anchors/katello-server-ca.crt
+      register: demo_katello_ca
+
+- name: Give the control node Katello's CA
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Fetch it and check it
+      ansible.builtin.import_tasks: tasks/katello_ca.yml
+
+    - name: Show how to trust it
+      ansible.builtin.debug:
+        msg:
+          - "Saved to {{ demo_cache_dir }}/katello-ca.crt, {{ demo_katello_ca_fingerprint.stdout }}"
+          - Compare the fingerprint with the one `just bootstrap` printed, then trust it.
+          - "Windows (no admin): certutil -user -addstore Root katello-ca.crt (from WSL, copy it to /mnt/c/Users/<you>/Downloads first)"
+          - "macOS: security add-trusted-cert -r trustRoot -k ~/Library/Keychains/login.keychain-db katello-ca.crt"
+          - "Linux: sudo cp katello-ca.crt /usr/local/share/ca-certificates/ && sudo update-ca-certificates"

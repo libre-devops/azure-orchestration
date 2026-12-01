@@ -1,0 +1,9 @@
+---
+# The start of a step (demo_step): note the time, for its entry in the run's timings.
+- name: Begin a step
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Note when the step started
+      ansible.builtin.set_fact:
+        demo_step_started: "{{ lookup('ansible.builtin.pipe', 'date +%s') | int }}"

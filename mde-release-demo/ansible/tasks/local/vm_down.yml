@@ -1,0 +1,36 @@
+---
+# One VM (demo_vm) removed with its disk and seed, including what an interrupted run left, and its
+# host key forgotten.
+
+- name: "List the VMs libvirt knows, for {{ demo_vm.domain }}"
+  community.libvirt.virt:
+    command: list_vms
+  become: true
+  register: demo_domains
+
+- name: "Remove {{ demo_vm.domain }}"
+  when: demo_vm.domain in demo_domains.list_vms
+  become: true
+  block:
+    - name: Stop it
+      community.libvirt.virt:
+        name: "{{ demo_vm.domain }}"
+        state: destroyed
+
+    - name: Remove its definition
+      community.libvirt.virt:
+        name: "{{ demo_vm.domain }}"
+        command: undefine
+
+- name: "Remove the disk and seed of {{ demo_vm.domain }}"
+  ansible.builtin.file:
+    path: "{{ demo_images_dir }}/{{ demo_vm.domain }}{{ item }}"
+    state: absent
+  loop: [.qcow2, -seed.iso]
+  become: true
+
+- name: "Forget the host key of {{ demo_vm.domain }}"
+  ansible.builtin.known_hosts:
+    path: "{{ demo_cache_dir }}/known_hosts"
+    name: "{{ demo_vm.ip }}"
+    state: absent

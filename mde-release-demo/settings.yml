@@ -118,3 +118,21 @@ puppet_modules:
     # renovate: datasource=puppet-forge depName=libredevops/mde_linux
     version: 1.0.0
     sha256: 6bc3e1d29aecaaef14b6fa9a9339cb02ba01e0495a603c5d2cc85c7aa52bf58c
+
+# The release playbooks the steps run, cloned at this tag and checked against its commit.
+release_repo:
+  url: https://github.com/libre-devops/ansible-mde-satellite-release.git
+  # renovate: datasource=git-tags depName=https://github.com/libre-devops/ansible-mde-satellite-release
+  version: 1.1.0
+  commit: 034766eca9975c8977654775183143a768c8047f
+
+# What the test host's report accepts, only when a release is rolled back. Decided by Craig on
+# 1 December 2026: the test host has no route out and no offline definitions mirror, so a
+# rollback takes its security intelligence back to the older package's.
+rollback_waivers:
+  - check: upgrade_definitions
+    suite: mde_linux_checks
+    reason: >-
+      A downgrade reinstalls the older package's bundled security intelligence, and the test host
+      has no route out and no offline definitions mirror to update it from.
+    expires: 2027-12-01

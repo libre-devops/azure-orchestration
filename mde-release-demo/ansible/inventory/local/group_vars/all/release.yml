@@ -1,0 +1,40 @@
+---
+# Settings for the release playbooks (ansible-mde-satellite-release), from settings.yml. Each run
+# of the steps keeps its files in its own directory, named in the cache's current-run file, and
+# each release in it (one per step 3) in a directory named in the run's current-release file.
+demo_run_dir: "{{ lookup('ansible.builtin.file', demo_cache_dir ~ '/current-run', errors='ignore') | default('', true) | trim }}"
+release_artifacts_dir: >-
+  {{ lookup('ansible.builtin.file', demo_run_dir ~ '/current-release', errors='ignore') | default(demo_run_dir ~ '/no-release', true) | trim }}
+release_test_snapshot_dir: "{{ demo_run_dir }}/snapshots"
+
+release_package: mdatp
+release_source_url: https://packages.microsoft.com
+release_repositories:
+  - label: el9
+    path: rhel/9/prod
+release_mode: promote
+release_test_satellite:
+  server_url: "https://{{ standing.name }}.{{ domain }}"
+  organization: "{{ foreman.organization }}"
+  username: "{{ foreman.admin_user }}"
+  password: "{{ katello_admin_password }}"
+  validate_certs: true
+  ca_path: "{{ demo_cache_dir }}/katello-ca.crt"
+  repositories:
+    el9:
+      product: "{{ content.products.mdatp.name }}"
+      repository: "{{ content.products.mdatp.repository }}"
+  content_views:
+    - name: "{{ content.content_view.name }}"
+      lifecycle_environments: ["{{ content.lifecycle_environments[0] }}"]
+release_promotions:
+  - content_view: "{{ content.content_view.name }}"
+    from: "{{ content.lifecycle_environments[0] }}"
+    to: ["{{ content.lifecycle_environments[1] }}"]
+
+release_install_method: puppet_agent
+release_puppet_server: "{{ standing.aliases[0] }}.{{ domain }}"
+release_puppet_environment: "{{ openvox_environments[0] }}"
+release_puppet_pin_host: katello
+release_puppet_pin_file: "/srv/openvox/code/environments/{{ openvox_environments[0] }}/data/pin.yaml"
+release_test_rollback_waivers: "{{ rollback_waivers }}"

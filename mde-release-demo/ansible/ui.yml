@@ -1,0 +1,25 @@
+---
+# How to browse Katello's web UI. The local target's network is reachable from Linux directly; from
+# WSL, Windows cannot reach it, so this forwards a local port (demo_ui_port, 8443 by default) to
+# Katello's 443 until Ctrl+C. Foreman keeps the port in its redirects.
+- name: Show Katello's web UI
+  hosts: localhost
+  gather_facts: true
+  vars:
+    demo_ui_port: 8443
+    demo_fqdn: "{{ standing.name }}.{{ domain }}"
+    demo_wsl: "{{ 'microsoft' in ansible_facts.kernel | lower }}"
+    demo_hosts_file: "{{ 'C:\\Windows\\System32\\drivers\\etc\\hosts' if demo_wsl else '/etc/hosts' }}"
+  tasks:
+    - name: Say where to browse
+      ansible.builtin.debug:
+        msg:
+          - "Hosts file ({{ demo_hosts_file }}), once: {{ '127.0.0.1' if demo_wsl else local.standing_ip }} {{ demo_fqdn }}"
+          - "Browse: https://{{ demo_fqdn }}{{ (':' ~ demo_ui_port) if demo_wsl else '' }}"
+          - "{{ 'Forwarding 127.0.0.1:' ~ demo_ui_port ~ ' to ' ~ local.standing_ip ~ ':443; Ctrl+C to stop.' if demo_wsl else 'No forward needed.' }}"
+
+    - name: Forward the port until Ctrl+C
+      ansible.builtin.command:
+        argv: [socat, "TCP-LISTEN:{{ demo_ui_port }},bind=127.0.0.1,reuseaddr,fork", "TCP:{{ local.standing_ip }}:443"]
+      changed_when: false
+      when: demo_wsl

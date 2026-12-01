@@ -1,5 +1,7 @@
 ---
-# Collections and roles for the mdatp release demo, each pinned to a released version.
+# Collections for the mdatp release demo. Its roles come from the release playbooks' own
+# requirements.yml (ansible-mde-satellite-release, pinned in mde-release-demo/settings.yml), so each
+# role is pinned in one place.
 collections:
   - name: theforeman.foreman
     version: 6.0.0
@@ -9,12 +11,5 @@ collections:
     version: ">=1.16.0,<2.0.0"
   - name: community.general
     version: ">=11.0.0,<12.0.0"
-roles:
-  - name: libre_devops.rpm_repo_download
-    src: https://github.com/libre-devops/ansible-role-rpm-repo-download.git
-    scm: git
-    version: 1.1.0
-  - name: libre_devops.satellite_content_upload
-    src: https://github.com/libre-devops/ansible-role-satellite-content-upload.git
-    scm: git
-    version: 1.1.0
+  - name: community.libvirt
+    version: ">=2.4.0,<3.0.0"

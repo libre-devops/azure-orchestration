@@ -1,0 +1,32 @@
+---
+# Remove the test host: its host record in Katello, its certificate on the OpenVox server, and its
+# VM. Safe when there is none. The standing infrastructure stays.
+- name: Forget the test host
+  hosts: standing
+  gather_facts: false
+  become: true
+  vars:
+    demo_test_fqdn: "{{ test_host.name }}.{{ domain }}"
+  environment:
+    REQUESTS_CA_BUNDLE: /etc/pki/tls/certs/ca-bundle.crt
+  tasks:
+    - name: Delete its host record in Katello
+      theforeman.foreman.host:
+        server_url: "https://{{ standing.name }}.{{ domain }}"
+        username: "{{ foreman.admin_user }}"
+        password: "{{ katello_admin_password }}"
+        name: "{{ demo_test_fqdn }}"
+        state: absent
+
+    - name: Clean its certificate on the OpenVox server
+      ansible.builtin.command:
+        argv: [podman, exec, openvoxserver, puppetserver, ca, clean, --certname, "{{ demo_test_fqdn }}"]
+      register: demo_clean
+      changed_when: demo_clean.rc == 0
+      failed_when: demo_clean.rc != 0 and 'Could not find' not in (demo_clean.stdout ~ demo_clean.stderr)
+
+- name: Remove the test host's VM
+  ansible.builtin.import_playbook: "../vms-{{ demo_target }}.yml"
+  vars:
+    demo_vms_action: down
+    demo_vms_roles: [test_host]

@@ -1,0 +1,7 @@
+---
+# How Ansible reaches the local VMs, and where the demo keeps its files on the control node.
+demo_cache_dir: "{{ (inventory_dir ~ '/../../../../.cache/mde-release-demo') | ansible.builtin.realpath }}"
+ansible_user: "{{ local.admin_user }}"
+ansible_ssh_private_key_file: "{{ demo_cache_dir }}/secrets/id_ed25519"
+ansible_ssh_common_args: >-
+  -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile={{ demo_cache_dir }}/known_hosts -o WarnWeakCrypto=no

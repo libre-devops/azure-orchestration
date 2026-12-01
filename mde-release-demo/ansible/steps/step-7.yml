@@ -1,0 +1,16 @@
+---
+# Step 7: remove the test host, its Katello host record and its certificate. The standing
+# infrastructure stays.
+- name: Begin step 7
+  ansible.builtin.import_playbook: _begin.yml
+  vars:
+    demo_step: step-7
+
+- name: Remove the test host
+  ansible.builtin.import_playbook: teardown.yml
+
+- name: End step 7
+  ansible.builtin.import_playbook: _end.yml
+  vars:
+    demo_step: step-7
+    demo_show: the test VM gone from libvirt, Katello's Hosts and the OpenVox server's certificates

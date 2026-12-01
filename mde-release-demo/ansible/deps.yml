@@ -1,0 +1,66 @@
+---
+# The release playbooks the steps import: ansible-mde-satellite-release, cloned at the tag in
+# settings.yml and checked against its commit. To develop them, set MDE_RELEASE_REPO_SOURCE to a
+# local checkout, which is linked in its place.
+- name: Fetch the release playbooks
+  hosts: localhost
+  gather_facts: false
+  vars:
+    demo_release_repo_dir: "{{ demo_cache_dir }}/ansible-mde-satellite-release"
+    demo_release_repo_source: "{{ lookup('ansible.builtin.env', 'MDE_RELEASE_REPO_SOURCE') }}"
+  tasks:
+    # The stage reads each package's name and version with it.
+    - name: Look for the rpm command
+      ansible.builtin.stat:
+        path: /usr/bin/rpm
+      register: demo_rpm
+
+    - name: Check the control node has it
+      ansible.builtin.assert:
+        that:
+          - demo_rpm.stat.exists
+        fail_msg: The release playbooks need the rpm command on the control node (apt install rpm, on Ubuntu).
+        quiet: true
+
+    - name: Read what is there now
+      ansible.builtin.stat:
+        path: "{{ demo_release_repo_dir }}"
+      register: demo_release_repo
+
+    - name: Remove a link to a checkout, or a clone, that is not wanted now
+      ansible.builtin.file:
+        path: "{{ demo_release_repo_dir }}"
+        state: absent
+      when: >-
+        demo_release_repo.stat.exists
+        and (demo_release_repo.stat.islnk != (demo_release_repo_source | length > 0)
+             or (demo_release_repo.stat.islnk and demo_release_repo.stat.lnk_source != demo_release_repo_source))
+
+    - name: Link the local checkout
+      ansible.builtin.file:
+        src: "{{ demo_release_repo_source }}"
+        dest: "{{ demo_release_repo_dir }}"
+        state: link
+      when: demo_release_repo_source | length > 0
+
+    - name: Clone the release playbooks at their tag
+      ansible.builtin.git:
+        repo: "{{ release_repo.url }}"
+        dest: "{{ demo_release_repo_dir }}"
+        version: "{{ release_repo.version }}"
+        force: true
+      register: demo_release_repo_clone
+      until: demo_release_repo_clone is succeeded
+      retries: 5
+      delay: 30
+      when: demo_release_repo_source | length == 0
+
+    - name: Check the tag is the pinned commit
+      ansible.builtin.assert:
+        that:
+          - demo_release_repo_clone.after == release_repo.commit
+        fail_msg: >-
+          Tag {{ release_repo.version }} of {{ release_repo.url }} is {{ demo_release_repo_clone.after }},
+          not the pinned {{ release_repo.commit }}.
+        quiet: true
+      when: demo_release_repo_source | length == 0

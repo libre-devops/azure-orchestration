@@ -1,0 +1,17 @@
+---
+# A record of the test host before a change, for step 5 to compare with.
+- name: Begin the snapshot
+  ansible.builtin.import_playbook: _begin.yml
+  vars:
+    demo_step: snapshot
+
+- name: Record the test host
+  ansible.builtin.import_playbook: ../../../.cache/mde-release-demo/ansible-mde-satellite-release/playbooks/05-test.yml
+  vars:
+    release_test_phase: snapshot
+
+- name: End the snapshot
+  ansible.builtin.import_playbook: _end.yml
+  vars:
+    demo_step: snapshot
+    demo_show: the test host's report before the change
