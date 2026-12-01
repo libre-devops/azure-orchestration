@@ -123,8 +123,8 @@ puppet_modules:
 release_repo:
   url: https://github.com/libre-devops/ansible-mde-satellite-release.git
   # renovate: datasource=git-tags depName=https://github.com/libre-devops/ansible-mde-satellite-release
-  version: 1.1.0
-  commit: 034766eca9975c8977654775183143a768c8047f
+  version: 1.2.0
+  commit: 3b303b938bdbf80b21400d4f78062bc12679b34d
 
 # What the test host's report accepts, only when a release is rolled back. Decided by Craig on
 # 1 December 2026: the test host has no route out and no offline definitions mirror, so a

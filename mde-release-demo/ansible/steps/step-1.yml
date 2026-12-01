@@ -19,11 +19,14 @@
 - name: Start a run
   hosts: localhost
   gather_facts: false
-  vars:
-    demo_new_run: >-
-      {{ demo_cache_dir }}/runs/{{ now(utc=true).strftime('%Y%m%dT%H%M%SZ') }}-{{
-      lookup('ansible.builtin.env', 'DEMO_SCENARIO') | default('manual', true) }}
   tasks:
+    # A fact, so the time is read once: a variable would read it again at each use.
+    - name: Name the run
+      ansible.builtin.set_fact:
+        demo_new_run: >-
+          {{ demo_cache_dir }}/runs/{{ now(utc=true).strftime('%Y%m%dT%H%M%SZ') }}-{{
+          lookup('ansible.builtin.env', 'DEMO_SCENARIO') | default('manual', true) }}
+
     - name: Make the run's directory
       ansible.builtin.file:
         path: "{{ demo_new_run }}"
