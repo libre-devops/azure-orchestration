@@ -54,10 +54,7 @@ demo_vms := demo_playbook + " " + demo_ansible + "/vms-" + demo_target + ".yml"
 # Install the demo's pinned Python tools and collections, and the release playbooks at their pinned tag with their roles.
 demo-deps:
     uv sync --locked --quiet
-    uv run --quiet ansible-galaxy collection install -r requirements.yml -p .ansible/collections
     {{ demo_playbook }} {{ demo_ansible }}/deps.yml
-    uv run --quiet ansible-galaxy collection install -r {{ demo_cache }}/ansible-mde-satellite-release/requirements.yml -p .ansible/collections
-    uv run --quiet ansible-galaxy role install -r {{ demo_cache }}/ansible-mde-satellite-release/requirements.yml -p .ansible/roles
 
 # Make the standing infrastructure (Katello and the OpenVox server) and configure it. Safe to run again.
 infra-up: demo-deps

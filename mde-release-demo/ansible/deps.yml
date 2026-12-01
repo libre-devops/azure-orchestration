@@ -6,6 +6,7 @@
   hosts: localhost
   gather_facts: false
   vars:
+    demo_repo_dir: "{{ (demo_cache_dir ~ '/../..') | ansible.builtin.realpath }}"
     demo_release_repo_dir: "{{ demo_cache_dir }}/ansible-mde-satellite-release"
     demo_release_repo_source: "{{ lookup('ansible.builtin.env', 'MDE_RELEASE_REPO_SOURCE') }}"
   tasks:
@@ -73,6 +74,25 @@
         quiet: true
       when: demo_release_repo_source | length == 0
 
+    # Galaxy is a network service like any other, so every install retries. --no-cache (collections
+    # only): a stale or half-written response cache once failed one ("Missing expected 'results'").
+    - name: Install the collections and roles the demo and the release playbooks need
+      ansible.builtin.command:
+        argv: >-
+          {{ [ansible_playbook_python | dirname ~ '/ansible-galaxy', item.kind, 'install']
+             + (['--no-cache'] if item.kind == 'collection' else [])
+             + ['-r', item.requirements, '-p', demo_repo_dir ~ '/.ansible/' ~ item.kind ~ 's'] }}
+      loop:
+        - { kind: collection, requirements: "{{ demo_repo_dir }}/requirements.yml" }
+        - { kind: collection, requirements: "{{ demo_release_repo_dir }}/requirements.yml" }
+        - { kind: role, requirements: "{{ demo_release_repo_dir }}/requirements.yml" }
+      loop_control:
+        label: "{{ item.kind }}s from {{ item.requirements | relpath(demo_repo_dir) }}"
+      register: demo_galaxy
+      changed_when: "'was installed successfully' in demo_galaxy.stdout"
+      until: demo_galaxy is succeeded
+      retries: 5
+      delay: 30
     # The Azure target's firewall rules and egress IP come from LibreDevOpsHelpers, at its pin.
     - name: Install LibreDevOpsHelpers for the Azure target
       ansible.builtin.command:
