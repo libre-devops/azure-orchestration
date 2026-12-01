@@ -1,0 +1,216 @@
+---
+# The test host's first run (step 4): trust Katello's CA, register to Katello with the activation
+# key, install the OpenVox agent from Katello, and have the OpenVox server sign its certificate.
+# Safe to run again: each part is skipped once done. The host has no route out and no vendor
+# repository, so everything comes from Katello and the OpenVox server.
+
+- name: Register the test host to Katello and the OpenVox server
+  hosts: test_host
+  become: true
+  vars_files:
+    - ../settings.yml
+  vars:
+    demo_katello: "{{ standing.name }}.{{ domain }}"
+    demo_openvox: "{{ standing.aliases[0] }}.{{ domain }}"
+    demo_standing_host: "{{ groups['standing'] | first }}"
+  tasks:
+    - name: Download Katello's CA
+      ansible.builtin.get_url:
+        url: "https://{{ demo_katello }}/pub/katello-server-ca.crt"
+        dest: /etc/pki/ca-trust/source/anchors/katello-server-ca.crt
+        # Not trusted yet: the fingerprint check below is what trusts it.
+        validate_certs: false
+        mode: "0644"
+      notify: Trust Katello's CA
+
+    - name: Read the downloaded CA's fingerprint
+      ansible.builtin.command:
+        cmd: openssl x509 -noout -fingerprint -sha256 -in /etc/pki/ca-trust/source/anchors/katello-server-ca.crt
+      register: demo_ca_fingerprint
+      changed_when: false
+
+    - name: Read the CA's fingerprint on Katello itself
+      ansible.builtin.command:
+        cmd: openssl x509 -noout -fingerprint -sha256 -in /etc/pki/ca-trust/source/anchors/katello-server-ca.crt
+      delegate_to: "{{ demo_standing_host }}"
+      register: demo_ca_fingerprint_katello
+      changed_when: false
+
+    - name: Check it is Katello's CA
+      ansible.builtin.assert:
+        that:
+          - demo_ca_fingerprint.stdout == demo_ca_fingerprint_katello.stdout
+        fail_msg: The CA served at /pub is not the one on Katello.
+        quiet: true
+
+    - name: Trust it before anything uses it
+      ansible.builtin.meta: flush_handlers
+
+    - name: Check whether the host is registered
+      ansible.builtin.command:
+        cmd: subscription-manager identity
+      register: demo_identity
+      changed_when: false
+      failed_when: false
+
+    # The registration command comes from Foreman's API, asked from the standing VM so the admin
+    # password never reaches the test host; the command itself carries a short-lived token.
+    - name: Register to Katello
+      when: demo_identity.rc != 0
+      module_defaults:
+        ansible.builtin.uri:
+          user: "{{ foreman.admin_user }}"
+          password: "{{ katello_admin_password }}"
+          force_basic_auth: true
+      block:
+        - name: Find the organisation
+          ansible.builtin.uri:
+            url: "https://{{ demo_katello }}/katello/api/organizations?search={{ ('name = \"' ~ foreman.organization ~ '\"') | urlencode }}"
+          delegate_to: "{{ demo_standing_host }}"
+          register: demo_org
+
+        - name: Find the operating system's product
+          ansible.builtin.uri:
+            url: >-
+              https://{{ demo_katello }}/katello/api/products?organization_id={{ demo_org.json.results[0].id }}&search={{
+              ('name = "' ~ content.os.product.name ~ '"') | urlencode }}
+          delegate_to: "{{ demo_standing_host }}"
+          register: demo_os_product
+
+        - name: Find its repositories in Library
+          ansible.builtin.uri:
+            url: >-
+              https://{{ demo_katello }}/katello/api/repositories?organization_id={{ demo_org.json.results[0].id
+              }}&product_id={{ demo_os_product.json.results[0].id }}&library=true&per_page=50
+          delegate_to: "{{ demo_standing_host }}"
+          register: demo_os_repos
+
+        - name: Find repositories an earlier, failed registration left
+          ansible.builtin.find:
+            paths: /etc/yum.repos.d
+            patterns: ["foreman_registration*.repo"]
+          register: demo_leftover_repos
+
+        - name: Remove them, as a broken one stops dnf
+          ansible.builtin.file:
+            path: "{{ item.path }}"
+            state: absent
+          loop: "{{ demo_leftover_repos.files }}"
+          loop_control:
+            label: "{{ item.path }}"
+
+        # The repositories are unprotected, so the host can install subscription-manager from them
+        # before it has a certificate, checked with the key already on the host.
+        - name: Add Katello's operating system repositories for the registration
+          ansible.builtin.yum_repository:
+            name: "mde-demo-bootstrap-{{ item.label }}"
+            description: "Katello {{ item.name }}, until the host is registered"
+            baseurl: "{{ item.full_path }}"
+            gpgcheck: true
+            gpgkey: file:///etc/pki/rpm-gpg/RPM-GPG-KEY-AlmaLinux-9
+            sslcacert: /etc/pki/ca-trust/source/anchors/katello-server-ca.crt
+          loop: "{{ demo_os_repos.json.results }}"
+          loop_control:
+            label: "{{ item.name }}"
+
+        - name: Install subscription-manager from them
+          ansible.builtin.dnf:
+            name: subscription-manager
+            state: present
+          register: demo_subman
+          until: demo_subman is succeeded
+          retries: 5
+          delay: 30
+
+        - name: Ask Foreman for a registration command
+          ansible.builtin.uri:
+            url: "https://{{ demo_katello }}/api/registration_commands"
+            method: POST
+            body_format: json
+            body:
+              registration_command:
+                organization_id: "{{ demo_org.json.results[0].id }}"
+                activation_keys: ["{{ content.activation_key }}"]
+                insecure: false
+                setup_insights: false
+                setup_remote_execution: false
+                update_packages: false
+          delegate_to: "{{ demo_standing_host }}"
+          register: demo_command
+          no_log: true
+
+        - name: Run it
+          ansible.builtin.shell:
+            cmd: "{{ demo_command.json.registration_command }}"
+            executable: /bin/bash
+          register: demo_registration
+          changed_when: true
+          failed_when: false
+          no_log: true
+
+        - name: Check it registered
+          ansible.builtin.assert:
+            that:
+              - demo_registration.rc == 0
+            fail_msg: "Registration failed ({{ demo_registration.rc }}): {{ demo_registration.stdout_lines[-15:] | default([]) }}"
+            quiet: true
+
+    - name: Find the repositories added for the registration
+      ansible.builtin.find:
+        paths: /etc/yum.repos.d
+        patterns: ["mde-demo-bootstrap-*.repo", "foreman_registration*.repo"]
+      register: demo_bootstrap_repos
+
+    - name: Remove them, leaving the host's subscription as its only source
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ demo_bootstrap_repos.files }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: Install the OpenVox agent from Katello
+      ansible.builtin.dnf:
+        name: openvox-agent
+        state: present
+      register: demo_agent
+      until: demo_agent is succeeded
+      retries: 5
+      delay: 30
+
+    - name: Give the certificate request the challenge password the server's autosign policy wants
+      ansible.builtin.copy:
+        dest: /etc/puppetlabs/puppet/csr_attributes.yaml
+        content: |
+          ---
+          custom_attributes:
+            challengePassword: "{{ openvox_challenge_password }}"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+
+    - name: Point the agent at the OpenVox server, in the dev environment
+      community.general.ini_file:
+        path: /etc/puppetlabs/puppet/puppet.conf
+        section: agent
+        option: "{{ item.option }}"
+        value: "{{ item.value }}"
+        mode: "0644"
+      loop:
+        - { option: server, value: "{{ demo_openvox }}" }
+        - { option: environment, value: dev }
+      loop_control:
+        label: "{{ item.option }} = {{ item.value }}"
+
+    # Only the certificate: the first catalogue is applied when a release is pinned (step 4).
+    - name: Get the agent's certificate signed
+      ansible.builtin.command:
+        cmd: /opt/puppetlabs/bin/puppet ssl bootstrap --waitforcert 10 --maxwaitforcert 120
+        creates: "/etc/puppetlabs/puppet/ssl/certs/{{ ansible_facts.fqdn }}.pem"
+
+  handlers:
+    - name: Trust Katello's CA
+      ansible.builtin.command:
+        cmd: update-ca-trust extract
+      changed_when: true

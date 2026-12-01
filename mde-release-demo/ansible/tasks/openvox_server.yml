@@ -1,0 +1,111 @@
+---
+# The OpenVox server: Vox Pupuli's container, pinned by tag and digest, run by systemd as a podman
+# quadlet, so it starts with the VM. Its code and CA live on the VM under /srv/openvox, and it signs
+# an agent's certificate only when the request carries the demo's challenge password.
+
+- name: Install podman, and semanage for the server's SELinux labels
+  ansible.builtin.dnf:
+    name: [podman, policycoreutils-python-utils]
+    state: present
+  register: demo_podman
+  until: demo_podman is succeeded
+  retries: 5
+  delay: 30
+
+- name: Pull the OpenVox server image
+  containers.podman.podman_image:
+    name: "{{ openvox_server.image }}"
+  register: demo_openvox_image
+  until: demo_openvox_image is succeeded
+  retries: 5
+  delay: 30
+
+- name: Find the account the server runs as inside the image
+  ansible.builtin.command:
+    argv: [podman, run, --rm, --entrypoint, id, "{{ openvox_server.image }}", -u, puppet]
+  register: demo_openvox_uid
+  changed_when: false
+
+- name: Make the server's directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner | default('root') }}"
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    # Only root on the VM reads any of it; the container sees each mount's own permissions.
+    - { path: "{{ demo_openvox_dir }}", mode: "0700" }
+    - { path: "{{ demo_openvox_dir }}/code", mode: "0755" }
+    - { path: "{{ demo_openvox_dir }}/code/environments", mode: "0755" }
+    # The server runs as puppet and will not start without its default environment's directory,
+    # which it cannot make in a directory root owns. The bootstrap fills both.
+    - { path: "{{ demo_openvox_dir }}/code/environments/production", mode: "0755" }
+    - { path: "{{ demo_openvox_dir }}/code/environments/dev", mode: "0755" }
+    - { path: "{{ demo_openvox_dir }}/ca", mode: "0750", owner: "{{ demo_openvox_uid.stdout | trim }}" }
+    - { path: "{{ demo_openvox_dir }}/autosign", mode: "0755" }
+  loop_control:
+    label: "{{ item.path }}"
+
+# A file context rule rather than podman's :Z, which labels a volume only when the container starts:
+# a file written later (step 4's version pin among them) would otherwise keep the label its path
+# has by default, var_t, which the container cannot read.
+- name: List the local SELinux file context rules
+  ansible.builtin.command:
+    cmd: semanage fcontext --list --locallist
+  register: demo_fcontext
+  changed_when: false
+
+- name: Label the server's directories for containers
+  ansible.builtin.command:
+    argv: [semanage, fcontext, --add, --type, container_file_t, "{{ demo_openvox_dir }}(/.*)?"]
+  when: (demo_openvox_dir ~ '(/.*)?') not in demo_fcontext.stdout
+  changed_when: true
+
+- name: Apply the labels to what is already there
+  ansible.builtin.command:
+    argv: [restorecon, -R, -F, -v, "{{ demo_openvox_dir }}"]
+  register: demo_restorecon
+  changed_when: demo_restorecon.stdout | length > 0
+
+- name: Write the challenge password autosigning checks
+  ansible.builtin.copy:
+    content: "{{ openvox_challenge_password }}\n"
+    dest: "{{ demo_openvox_dir }}/autosign/challenge"
+    mode: "0644"
+  no_log: true
+  notify: Restart the OpenVox server
+
+- name: Write the autosigning policy
+  ansible.builtin.template:
+    src: autosign.sh.j2
+    dest: "{{ demo_openvox_dir }}/autosign/autosign.sh"
+    mode: "0755"
+  notify: Restart the OpenVox server
+
+- name: Write the server's quadlet
+  ansible.builtin.template:
+    src: openvoxserver.container.j2
+    dest: /etc/containers/systemd/openvoxserver.container
+    mode: "0644"
+  notify: Restart the OpenVox server
+
+- name: Start the OpenVox server
+  ansible.builtin.systemd_service:
+    name: openvoxserver.service
+    state: started
+    daemon_reload: true
+
+- name: Apply any change to the server now
+  ansible.builtin.meta: flush_handlers
+
+# The first start makes the CA and the server's certificate, which takes a minute or two.
+- name: Wait for the OpenVox server to answer, checked against its own CA
+  ansible.builtin.uri:
+    url: "https://{{ demo_openvox_fqdn }}:{{ openvox_server.port }}/status/v1/simple"
+    ca_path: "{{ demo_openvox_dir }}/ca/ca_crt.pem"
+    return_content: true
+  register: demo_openvox_status
+  until: demo_openvox_status.status | default(0) == 200 and demo_openvox_status.content == 'running'
+  retries: 60
+  delay: 10

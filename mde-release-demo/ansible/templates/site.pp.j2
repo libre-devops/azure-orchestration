@@ -1,0 +1,3 @@
+# {{ ansible_managed }}
+# Every node gets the classes its Hiera data lists.
+lookup('classes', Array[String[1]], 'unique', []).include

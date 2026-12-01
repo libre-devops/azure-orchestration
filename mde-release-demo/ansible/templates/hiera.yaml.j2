@@ -1,0 +1,13 @@
+# {{ ansible_managed }}
+---
+version: 5
+defaults:
+  datadir: data
+  data_hash: yaml_data
+hierarchy:
+  - name: The version pin, which step 4 sets
+    path: pin.yaml
+  - name: Per node
+    path: "nodes/%{trusted.certname}.yaml"
+  - name: Every test host
+    path: common.yaml

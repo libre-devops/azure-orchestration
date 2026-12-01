@@ -1,0 +1,120 @@
+---
+# Settings for the mdatp release demo, in one place. Both targets read them: the local scripts,
+# the Ansible playbooks and, later, the Azure stack. Pins are versions old enough for Renovate's
+# seven-day wait, each with the checksum that proves the download.
+
+# The demo's DNS domain. .internal is reserved for private use, so it cannot clash with a real one.
+domain: mde-demo.internal
+
+# The standing VM: Katello and the OpenVox server. foremanctl's development tuning needs at least
+# 4 cores and 10 GB of RAM; the docs ask for 4 GB of swap besides.
+standing:
+  name: katello
+  aliases: [openvox]
+  vcpus: 4
+  memory_mib: 16384
+  disk_gib: 120
+  swap_mib: 4096
+
+# The test host the steps build and tear down.
+test_host:
+  name: mde-test
+  vcpus: 2
+  memory_mib: 4096
+  disk_gib: 20
+
+# The local target: a libvirt NAT network with its own DNS, so every VM resolves every name.
+local:
+  network: mde-demo
+  bridge: virbr-mdedemo
+  subnet: 192.168.150
+  standing_ip: 192.168.150.10
+  standing_mac: "52:54:00:6d:64:0a"
+  test_host_ip: 192.168.150.20
+  test_host_mac: "52:54:00:6d:64:14"
+  # The account cloud-init makes on each VM for Ansible, with the demo's own SSH key.
+  admin_user: demo
+
+# AlmaLinux 9's cloud image, for the standing VM and the local test host. Its CHECKSUM file is
+# signed by AlmaLinux's EL9 key, checked by fingerprint, as packer-images checks the ISO.
+image:
+  url: https://repo.almalinux.org/almalinux/9/cloud/x86_64/images/AlmaLinux-9-GenericCloud-9.9-20261116.x86_64.qcow2
+  sha256: 50e428e36083531995df84302268b95f0bf30db1d5e6b931f73dc40642dd77bb
+  checksums: https://repo.almalinux.org/almalinux/9/cloud/x86_64/images/CHECKSUM
+  signature: https://repo.almalinux.org/almalinux/9/cloud/x86_64/images/CHECKSUM.asc
+  signing_key: https://repo.almalinux.org/almalinux/RPM-GPG-KEY-AlmaLinux-9
+  fingerprint: BF18AC2876178908D6E71267D36CB86CB86B3716
+
+# Foreman with Katello, deployed with foremanctl. The two release packages are pinned by SHA-256;
+# dnf checks every other Foreman package against the keys they install.
+foreman:
+  version: "5.0"
+  release_rpm:
+    url: https://yum.theforeman.org/releases/5.0/el9/x86_64/foreman-release-5.0.1-1.el9.noarch.rpm
+    sha256: 6f07db59a23549c8d6981850ccc0f19be7ea0bc232d25f47768861c3eada06aa
+  katello_repos_rpm:
+    url: https://yum.theforeman.org/katello/5.0/katello/el9/x86_64/katello-repos-5.0.1-1.el9.noarch.rpm
+    sha256: 425a38af6252bfce9d6d0752e0345085f9234353a1d0cfd94223e7c763aaaf2e
+  # foremanctl --tuning: development is in foremanctl's own list of choices, though the docs' table
+  # leaves it out (src/playbooks/_tuning/metadata.obsah.yaml).
+  tuning: development
+  organization: MDE Release Demo
+  location: Demo
+  admin_user: admin
+
+# The OpenVox server, Vox Pupuli's container, run as a podman quadlet beside Katello. Pinned by
+# tag and digest. EPEL, which podman-compose needs on EL9, is not supported on a Foreman host.
+openvox_server:
+  # renovate: datasource=docker depName=ghcr.io/openvoxproject/openvoxserver
+  image: ghcr.io/openvoxproject/openvoxserver:8.18.0-1@sha256:6a45f80b6400447d96534c9944b486662a6b034e209451d30e5ca62bdce01797
+  port: 8140
+
+# What the bootstrap makes in Katello. Katello decides what is available; Puppet decides what is
+# installed.
+content:
+  products:
+    mdatp:
+      name: Microsoft Defender for Endpoint
+      label: mdatp
+      repository: mdatp-el9
+    openvox_agent:
+      name: OpenVox agent
+      label: openvox_agent
+      repository: openvox-agent-el9
+  # The operating system's own repositories, synced from upstream as Satellite syncs Red Hat's:
+  # on demand, so a sync fetches metadata only and Katello downloads a package the first time a
+  # host asks for it. Unprotected, so a host can install subscription-manager from them before it
+  # registers. The signing key is the image's, checked by its fingerprint.
+  os:
+    product: {name: AlmaLinux 9, label: almalinux9}
+    gpg_key_name: AlmaLinux 9
+    repositories:
+      - {name: almalinux9-baseos, url: "https://repo.almalinux.org/almalinux/9/BaseOS/x86_64/os/"}
+      - {name: almalinux9-appstream, url: "https://repo.almalinux.org/almalinux/9/AppStream/x86_64/os/"}
+  content_view:
+    name: MDE release
+    label: mde_release
+  lifecycle_environments: [Test, Prod]
+  activation_key: mde-test
+
+# The OpenVox agent the test host installs, through Katello: downloaded from Vox Pupuli's signed
+# repository with its metadata signature checked by fingerprint, then uploaded.
+openvox_agent:
+  base_url: https://yum.voxpupuli.org
+  path: openvox8/el/9/x86_64
+  # renovate: datasource=custom.openvox-agent depName=openvox-agent
+  version: 8.34.0
+  fingerprint: 0E26429987002418F9513F2A5FB999C2D62FF3D9
+
+# The OpenVox server's environments: dev, where a release is tested, and production, which step 6
+# copies dev over. Each gets these Forge modules, pinned by the release archive's SHA-256.
+openvox_environments: [dev, production]
+puppet_modules:
+  - name: libredevops-packages_microsoft_com
+    # renovate: datasource=puppet-forge depName=libredevops/packages_microsoft_com
+    version: 1.0.0
+    sha256: cf3feb27af16538f010d6da76e09b7a123072486179a52b6243b5f550c47ffc5
+  - name: libredevops-mde_linux
+    # renovate: datasource=puppet-forge depName=libredevops/mde_linux
+    version: 1.0.0
+    sha256: 6bc3e1d29aecaaef14b6fa9a9339cb02ba01e0495a603c5d2cc85c7aa52bf58c

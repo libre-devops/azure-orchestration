@@ -1,0 +1,175 @@
+---
+# Katello's and the OpenVox server's configuration for the demo, the same on both targets and safe
+# to run again. Runs on the standing VM, which trusts Katello's CA and resolves every demo name.
+#
+# Katello: the organisation's products and upload-only el9 repositories, a content view with both,
+# the Test and Prod lifecycle environments, the OpenVox agent uploaded and promoted to Test, and the
+# activation key the test host registers with. OpenVox: the dev and production environments with
+# the Forge modules and the Hiera data that classifies test hosts.
+
+- name: Bootstrap Katello and the OpenVox server
+  hosts: standing
+  become: true
+  vars_files:
+    - ../settings.yml
+  vars:
+    demo_fqdn: "{{ standing.name }}.{{ domain }}"
+    demo_cv: "{{ content.content_view }}"
+    demo_downloads: /var/tmp/mde-release-demo/downloads
+    demo_python_prefix: >-
+      {{ 'python3' if ansible_facts.python.version.minor == 9
+         else 'python3.' ~ ansible_facts.python.version.minor }}
+  module_defaults:
+    group/theforeman.foreman.foreman:
+      server_url: "https://{{ demo_fqdn }}"
+      username: "{{ foreman.admin_user }}"
+      password: "{{ katello_admin_password }}"
+      organization: "{{ foreman.organization }}"
+      validate_certs: true
+  environment:
+    # The Foreman modules use requests, which then checks Katello's certificate against the
+    # system's trust store, where the standing playbook put Katello's CA.
+    REQUESTS_CA_BUNDLE: /etc/pki/tls/certs/ca-bundle.crt
+  tasks:
+    # For the Python Ansible found, which on a Foreman host is 3.12 (foremanctl installs it) rather
+    # than the platform's 3.9: python3.12-* rather than python3-*.
+    - name: Install what the Foreman modules need
+      ansible.builtin.dnf:
+        name: "{{ [demo_python_prefix ~ '-requests', demo_python_prefix ~ '-pyyaml'] }}"
+        state: present
+      register: demo_python
+      until: demo_python is succeeded
+      retries: 5
+      delay: 30
+
+    - name: Make the lifecycle environments, each after the one before
+      theforeman.foreman.lifecycle_environment:
+        name: "{{ item }}"
+        prior: "{{ (['Library'] + content.lifecycle_environments)[index] }}"
+      loop: "{{ content.lifecycle_environments }}"
+      loop_control:
+        index_var: index
+
+    - name: Make the products
+      theforeman.foreman.product:
+        name: "{{ item.value.name }}"
+        label: "{{ item.value.label }}"
+      loop: "{{ content.products | dict2items }}"
+      loop_control:
+        label: "{{ item.value.name }}"
+
+    # No upstream URL: content arrives only by upload, as with a Satellite fed from a release process.
+    - name: Make each product's el9 repository
+      theforeman.foreman.repository:
+        name: "{{ item.value.repository }}"
+        product: "{{ item.value.name }}"
+        content_type: yum
+      loop: "{{ content.products | dict2items }}"
+      loop_control:
+        label: "{{ item.value.repository }}"
+
+    - name: Sync the operating system's repositories
+      ansible.builtin.import_tasks: tasks/os_repositories.yml
+
+    - name: Make the content view with every repository
+      theforeman.foreman.content_view:
+        name: "{{ demo_cv.name }}"
+        label: "{{ demo_cv.label }}"
+        repositories: >-
+          {{ [{'name': content.products.mdatp.repository, 'product': content.products.mdatp.name},
+              {'name': content.products.openvox_agent.repository, 'product': content.products.openvox_agent.name}]
+             + (content.os.repositories | map(attribute='name') | map('community.general.dict_kv', 'name')
+                | map('combine', {'product': content.os.product.name}) | list) }}
+      register: demo_content_view
+
+    - name: Download the OpenVox agent, its repository's signature checked
+      ansible.builtin.include_role:
+        name: libre_devops.rpm_repo_download
+      vars:
+        rpm_repo_download_base_url: "{{ openvox_agent.base_url }}"
+        rpm_repo_download_repositories:
+          - path: "{{ openvox_agent.path }}"
+            label: openvox-agent
+        rpm_repo_download_packages: [openvox-agent]
+        rpm_repo_download_version: "{{ openvox_agent.version }}"
+        rpm_repo_download_gpg_keys:
+          - file: "{{ playbook_dir }}/files/GPG-KEY-openvox.pub"
+            fingerprint: "{{ openvox_agent.fingerprint }}"
+        rpm_repo_download_dest: "{{ demo_downloads }}"
+
+    - name: Find the downloaded OpenVox agent
+      ansible.builtin.find:
+        paths: "{{ demo_downloads }}/openvox-agent"
+        patterns: "openvox-agent-{{ openvox_agent.version }}-*.rpm"
+      register: demo_openvox_rpms
+
+    - name: Upload the OpenVox agent, publish the content view and promote it to Test
+      ansible.builtin.include_role:
+        name: libre_devops.satellite_content_upload
+      vars:
+        satellite_content_upload_server_url: "https://{{ demo_fqdn }}"
+        satellite_content_upload_username: "{{ foreman.admin_user }}"
+        satellite_content_upload_password: "{{ katello_admin_password }}"
+        satellite_content_upload_organization: "{{ foreman.organization }}"
+        satellite_content_upload_uploads:
+          - product: "{{ content.products.openvox_agent.name }}"
+            repository: "{{ content.products.openvox_agent.repository }}"
+            files: "{{ demo_openvox_rpms.files | map(attribute='path') | list }}"
+        satellite_content_upload_content_views:
+          - name: "{{ demo_cv.name }}"
+            lifecycle_environments: [Test]
+        satellite_content_upload_publish_description: "OpenVox agent {{ openvox_agent.version }}"
+        # A content view that gained repositories needs a new version even when no upload did.
+        satellite_content_upload_publish: "{{ 'always' if demo_content_view is changed else 'changed' }}"
+
+    - name: Read the organisation's label, which repository ids start with
+      theforeman.foreman.resource_info:
+        resource: organizations
+        search: 'name = "{{ foreman.organization }}"'
+        organization: "{{ omit }}"
+      register: demo_organization
+
+    # Katello offers custom repositories disabled; the key enables them, as on Satellite.
+    - name: Make the activation key the test host registers with, in Test, every repository enabled
+      theforeman.foreman.activation_key:
+        name: "{{ content.activation_key }}"
+        content_view_environments:
+          - "Test/{{ demo_cv.label }}"
+        # Repository ids are the organisation's, product's and repository's labels, joined by _.
+        content_overrides: >-
+          {%- set ids = namespace(items=[]) -%}
+          {%- for product in content.products.values() -%}
+          {%- set ids.items = ids.items + [product.label ~ '_' ~ product.repository] -%}
+          {%- endfor -%}
+          {%- for repository in content.os.repositories -%}
+          {%- set ids.items = ids.items + [content.os.product.label ~ '_' ~ repository.name] -%}
+          {%- endfor -%}
+          {%- set overrides = namespace(items=[]) -%}
+          {%- for id in ids.items -%}
+          {%- set overrides.items = overrides.items + [{'label': demo_organization.resources[0].label ~ '_' ~ id,
+                                                        'override': 'enabled'}] -%}
+          {%- endfor -%}
+          {{ overrides.items }}
+
+    - name: Write the OpenVox environments
+      ansible.builtin.include_tasks: tasks/openvox_environment.yml
+      loop: "{{ openvox_environments }}"
+      loop_control:
+        loop_var: demo_environment
+
+    - name: Fetch Katello's CA as a browser or host would
+      ansible.builtin.uri:
+        url: "https://{{ demo_fqdn }}/pub/katello-server-ca.crt"
+        return_content: true
+      register: demo_katello_ca
+
+    - name: Work out the CA's fingerprint
+      ansible.builtin.command:
+        cmd: openssl x509 -noout -fingerprint -sha256
+        stdin: "{{ demo_katello_ca.content }}"
+      register: demo_katello_ca_fingerprint
+      changed_when: false
+
+    - name: Show Katello's CA fingerprint, to compare with what `just ca` downloads
+      ansible.builtin.debug:
+        msg: "Katello's CA: {{ demo_katello_ca_fingerprint.stdout }}"

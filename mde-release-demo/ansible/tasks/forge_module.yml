@@ -1,0 +1,33 @@
+---
+# One Forge module into demo_environment, its release archive checked against the pinned SHA-256.
+
+- name: "Download a Forge module, checking its SHA-256: {{ demo_module.item.name ~ ' ' ~ demo_module.item.version }}"
+  ansible.builtin.get_url:
+    url: "https://forgeapi.puppet.com/v3/files/{{ demo_module.item.name }}-{{ demo_module.item.version }}.tar.gz"
+    dest: "/var/tmp/{{ demo_module.item.name }}-{{ demo_module.item.version }}.tar.gz"
+    checksum: "sha256:{{ demo_module.item.sha256 }}"
+    mode: "0644"
+  register: demo_forge_download
+  until: demo_forge_download is succeeded
+  retries: 5
+  delay: 30
+
+- name: "Remove any other version of the module {{ demo_module.item.name }}"
+  ansible.builtin.file:
+    path: "/srv/openvox/code/environments/{{ demo_environment }}/modules/{{ demo_module.item.name.split('-', 1) | last }}"
+    state: absent
+
+- name: "Make the directory of the module {{ demo_module.item.name }}"
+  ansible.builtin.file:
+    path: "/srv/openvox/code/environments/{{ demo_environment }}/modules/{{ demo_module.item.name.split('-', 1) | last }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: "Unpack the module {{ demo_module.item.name }}"
+  ansible.builtin.unarchive:
+    src: "/var/tmp/{{ demo_module.item.name }}-{{ demo_module.item.version }}.tar.gz"
+    dest: "/srv/openvox/code/environments/{{ demo_environment }}/modules/{{ demo_module.item.name.split('-', 1) | last }}"
+    remote_src: true
+    extra_opts: [--strip-components=1, --no-same-owner]

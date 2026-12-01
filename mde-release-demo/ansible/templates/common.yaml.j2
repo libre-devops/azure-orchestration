@@ -1,0 +1,15 @@
+# {{ ansible_managed }}
+---
+# Every test host: Defender for Endpoint from Katello, not packages.microsoft.com, and not
+# onboarded, as there is no Defender tenant in the demo.
+classes:
+  - mde_linux
+mde_linux::manage_repository: false
+mde_linux::onboard: false
+# Real-time protection (passive, the default, protects nothing and loads no engine), and no cloud
+# lookups, which a host with no route out could only wait on.
+mde_linux::managed_config:
+  antivirusEngine:
+    enforcementLevel: real_time
+  cloudService:
+    enabled: false

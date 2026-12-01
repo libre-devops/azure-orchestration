@@ -1,0 +1,59 @@
+---
+# One OpenVox environment, demo_environment: its manifest, its Hiera data and its Forge modules.
+# The version pin lives in data/pin.yaml, which step 4 writes and this never overwrites.
+
+- name: "Make the directories of environment {{ demo_environment }}"
+  ansible.builtin.file:
+    path: "/srv/openvox/code/environments/{{ demo_environment }}/{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: ["", manifests, data, modules]
+
+- name: "Write the settings, manifest and Hiera configuration of environment {{ demo_environment }}"
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "/srv/openvox/code/environments/{{ demo_environment }}/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - { src: environment.conf.j2, dest: environment.conf }
+    - { src: site.pp.j2, dest: manifests/site.pp }
+    - { src: hiera.yaml.j2, dest: hiera.yaml }
+    - { src: common.yaml.j2, dest: data/common.yaml }
+  loop_control:
+    label: "{{ item.dest }}"
+
+- name: "Start with no version pinned in environment {{ demo_environment }}"
+  ansible.builtin.copy:
+    content: |
+      ---
+      # The mdatp version this environment installs, which step 4 sets. installed never upgrades
+      # and latest never downgrades, so a release pins an exact version.
+      mde_linux::package_ensure: installed
+    dest: "/srv/openvox/code/environments/{{ demo_environment }}/data/pin.yaml"
+    owner: root
+    group: root
+    mode: "0644"
+    force: false
+
+- name: "Read the installed modules of environment {{ demo_environment }}"
+  ansible.builtin.slurp:
+    src: "/srv/openvox/code/environments/{{ demo_environment }}/modules/{{ item.name.split('-', 1) | last }}/metadata.json"
+  loop: "{{ puppet_modules }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: demo_module_metadata
+  failed_when: false
+
+- name: "Install the modules missing or at another version in {{ demo_environment }}"
+  ansible.builtin.include_tasks: tasks/forge_module.yml
+  loop: "{{ demo_module_metadata.results }}"
+  loop_control:
+    loop_var: demo_module
+    label: "{{ demo_module.item.name }}"
+  when: >-
+    demo_module.content is not defined
+    or (demo_module.content | b64decode | from_json).version != demo_module.item.version

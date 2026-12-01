@@ -1,0 +1,37 @@
+# {{ ansible_managed }}
+# The OpenVox server, Vox Pupuli's container, run by systemd through podman's quadlet generator.
+[Unit]
+Description=OpenVox server
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image={{ openvox_server.image }}
+ContainerName=openvoxserver
+HostName={{ demo_openvox_fqdn }}
+PublishPort={{ openvox_server.port }}:8140
+Environment=CERTNAME={{ demo_openvox_fqdn }}
+Environment=OPENVOXSERVER_HOSTNAME={{ demo_openvox_fqdn }}
+Environment=DNS_ALT_NAMES={{ standing.aliases[0] }},{{ demo_openvox_fqdn }}
+# This server is the CA. The image's default, puppet, is a name nothing here resolves, so
+# `puppetserver ca` in the container could not reach it to list or clean certificates.
+Environment=CA_HOSTNAME={{ demo_openvox_fqdn }}
+# Code and Hiera data are read afresh for every catalogue, so a change to the pin applies at the
+# next agent run.
+Environment=OPENVOXSERVER_ENVIRONMENT_TIMEOUT=0
+# No OpenVoxDB in the demo.
+Environment=USE_OPENVOXDB=false
+# An executable autosign setting is a policy: it signs only what the script accepts.
+Environment=AUTOSIGN=/etc/puppetlabs/autosign/autosign.sh
+# Labelled container_file_t by a file context rule, not relabelled by podman. The server only
+# reads the code and the autosigning policy; it writes only its CA.
+Volume={{ demo_openvox_dir }}/code:/etc/puppetlabs/code:ro
+Volume={{ demo_openvox_dir }}/ca:/etc/puppetlabs/puppetserver/ca
+Volume={{ demo_openvox_dir }}/autosign:/etc/puppetlabs/autosign:ro
+
+[Service]
+Restart=always
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target

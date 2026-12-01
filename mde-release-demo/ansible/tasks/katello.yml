@@ -1,0 +1,105 @@
+---
+# Foreman 5.0 with Katello, from the docs' containerized install: the release and Katello
+# repository packages (pinned by SHA-256 in settings.yml), foremanctl, an upgrade, then
+# `foremanctl deploy` with the development tuning profile.
+
+- name: Download Foreman's release and Katello's repository packages
+  ansible.builtin.get_url:
+    url: "{{ item.url }}"
+    dest: "/root/{{ item.url | basename }}"
+    checksum: "sha256:{{ item.sha256 }}"
+    mode: "0644"
+  loop:
+    - "{{ foreman.release_rpm }}"
+    - "{{ foreman.katello_repos_rpm }}"
+  loop_control:
+    label: "{{ item.url | basename }}"
+  register: demo_release_rpms
+  until: demo_release_rpms is succeeded
+  retries: 5
+  delay: 30
+
+- name: Install the repository packages
+  ansible.builtin.dnf:
+    name:
+      - "/root/{{ foreman.release_rpm.url | basename }}"
+      - "/root/{{ foreman.katello_repos_rpm.url | basename }}"
+    # Their SHA-256 pins are the trust anchor; the keys they install then check every package.
+    disable_gpg_check: true
+    state: present
+
+- name: Install foremanctl
+  ansible.builtin.dnf:
+    name: foremanctl
+    state: present
+    update_cache: true
+  register: demo_foremanctl
+  until: demo_foremanctl is succeeded
+  retries: 5
+  delay: 30
+
+# The install guide upgrades every package before the deploy.
+- name: Bring the VM up to date  # noqa: package-latest
+  ansible.builtin.dnf:
+    name: "*"
+    state: latest
+  register: demo_upgrade
+  until: demo_upgrade is succeeded
+  retries: 5
+  delay: 30
+
+- name: Ask Katello whether it is already up
+  ansible.builtin.uri:
+    url: "https://{{ demo_fqdn }}/api/v2/ping"
+    user: "{{ foreman.admin_user }}"
+    password: "{{ katello_admin_password }}"
+    force_basic_auth: true
+    validate_certs: false
+  register: demo_katello_ping
+  failed_when: false
+  no_log: true
+
+# About half an hour the first time; polled so a slow deploy never times out the SSH session.
+- name: Deploy Foreman and Katello
+  ansible.builtin.command:
+    argv:
+      - foremanctl
+      - deploy
+      - --tuning
+      - "{{ foreman.tuning }}"
+      - --initial-organization
+      - "{{ foreman.organization }}"
+      - --initial-location
+      - "{{ foreman.location }}"
+      - --initial-admin-username
+      - "{{ foreman.admin_user }}"
+      - --initial-admin-password
+      - "{{ katello_admin_password }}"
+  when: demo_katello_ping.status | default(0) != 200
+  changed_when: true
+  async: 7200
+  poll: 30
+  no_log: true
+
+- name: Trust Katello's CA, so the API and the tools on this VM check its certificate
+  ansible.builtin.copy:
+    src: /var/lib/foremanctl/certs/certs/server-ca.crt
+    dest: /etc/pki/ca-trust/source/anchors/katello-server-ca.crt
+    remote_src: true
+    mode: "0644"
+  notify: Update the trusted CAs
+
+- name: Trust it before anything uses it
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for Katello to answer, with its own CA trusted
+  ansible.builtin.uri:
+    url: "https://{{ demo_fqdn }}/api/v2/ping"
+    user: "{{ foreman.admin_user }}"
+    password: "{{ katello_admin_password }}"
+    force_basic_auth: true
+  register: demo_katello_ready
+  until: demo_katello_ready.status == 200
+  retries: 30
+  delay: 20
+  no_log: true

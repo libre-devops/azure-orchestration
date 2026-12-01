@@ -1,0 +1,20 @@
+---
+# Collections and roles for the mdatp release demo, each pinned to a released version.
+collections:
+  - name: theforeman.foreman
+    version: 6.0.0
+  - name: ansible.posix
+    version: ">=2.0.0,<3.0.0"
+  - name: containers.podman
+    version: ">=1.16.0,<2.0.0"
+  - name: community.general
+    version: ">=11.0.0,<12.0.0"
+roles:
+  - name: libre_devops.rpm_repo_download
+    src: https://github.com/libre-devops/ansible-role-rpm-repo-download.git
+    scm: git
+    version: 1.1.0
+  - name: libre_devops.satellite_content_upload
+    src: https://github.com/libre-devops/ansible-role-satellite-content-upload.git
+    scm: git
+    version: 1.1.0

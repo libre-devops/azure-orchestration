@@ -1,0 +1,25 @@
+---
+extends: default
+
+ignore: |
+  .ansible/
+  .cache/
+  .venv/
+  stacks/
+  .github/
+  .trivyignore.yaml
+
+rules:
+  comments:
+    min-spaces-from-content: 1
+  comments-indentation: false
+  braces:
+    max-spaces-inside: 1
+  line-length:
+    max: 160
+  octal-values:
+    forbid-implicit-octal: true
+    forbid-explicit-octal: true
+  truthy:
+    allowed-values: ["true", "false"]
+    check-keys: false

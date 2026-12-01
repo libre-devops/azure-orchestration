@@ -1,0 +1,26 @@
+# Development tools only: Ansible and its linters for the mdatp release demo, and ruff.
+[project]
+name = "azure-orchestration"
+version = "0.0.0"
+description = "Tools for the Libre DevOps Azure orchestration stacks and demos"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = [
+  "ansible-core>=2.21,<2.22",
+  "ansible-lint>=26.10,<27",
+  "pyyaml>=6.0,<7",
+  "requests>=2.32,<3",
+  "ruff>=0.14,<1",
+  "yamllint>=1.38,<2",
+]
+
+[tool.uv]
+package = false
+
+# Only resolve releases at least a week old, so a freshly published bad release is not picked up.
+exclude-newer = "7 days"
+
+[tool.ruff]
+line-length = 120

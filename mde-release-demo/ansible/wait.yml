@@ -1,0 +1,30 @@
+---
+# Wait until Katello and the OpenVox server answer, after the standing VM starts.
+- name: Wait for the standing services
+  hosts: standing
+  gather_facts: false
+  vars_files:
+    - ../settings.yml
+  tasks:
+    - name: Wait for Katello to answer
+      ansible.builtin.uri:
+        url: "https://{{ standing.name }}.{{ domain }}/api/v2/ping"
+        user: "{{ foreman.admin_user }}"
+        password: "{{ katello_admin_password }}"
+        force_basic_auth: true
+      register: demo_katello
+      until: demo_katello.status | default(0) == 200
+      retries: 60
+      delay: 10
+      no_log: true
+
+    - name: Wait for the OpenVox server to answer
+      ansible.builtin.uri:
+        url: "https://{{ standing.aliases[0] }}.{{ domain }}:{{ openvox_server.port }}/status/v1/simple"
+        ca_path: /srv/openvox/ca/ca_crt.pem
+        return_content: true
+      become: true
+      register: demo_openvox
+      until: demo_openvox.status | default(0) == 200 and demo_openvox.content == 'running'
+      retries: 60
+      delay: 10

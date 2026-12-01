@@ -1,0 +1,12 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# The OpenVox server's autosigning policy: sign a certificate request only when it carries the
+# demo's challenge password (an agent's csr_attributes.yaml, custom_attributes: challengePassword).
+# The server passes the certname as $1 and the request in PEM on stdin; exit 0 signs it.
+expected="$(cat /etc/puppetlabs/autosign/challenge)"
+given="$(openssl req -noout -text 2>/dev/null | sed -n 's/^ *challengePassword *: *//p' | head -n 1)"
+if [ -n "${expected}" ] && [ "${given}" = "${expected}" ]; then
+  exit 0
+fi
+echo "refusing to sign $1: no challenge password, or the wrong one" >&2
+exit 1

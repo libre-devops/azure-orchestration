@@ -28,3 +28,10 @@ override.tf
 .idea/
 .vscode/
 *.log
+
+# The mdatp release demo: Python and Ansible tooling, and the local cache (images, the demo's
+# SSH key and generated passwords). Never commit .cache.
+.venv/
+.ansible/
+.cache/
+__pycache__/

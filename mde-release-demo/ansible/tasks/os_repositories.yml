@@ -1,0 +1,70 @@
+---
+# The operating system's repositories in Katello: the signing key (the image's, checked by its
+# fingerprint), the product and the on-demand repositories, synced when they are new.
+
+- name: Download the operating system's signing key
+  ansible.builtin.get_url:
+    url: "{{ image.signing_key }}"
+    dest: /var/tmp/mde-release-demo/os-signing-key.asc
+    mode: "0644"
+  register: demo_os_key_download
+  until: demo_os_key_download is succeeded
+  retries: 5
+  delay: 30
+
+- name: Read the key's fingerprint
+  ansible.builtin.command:
+    argv: [gpg, --batch, --show-keys, --with-colons, /var/tmp/mde-release-demo/os-signing-key.asc]
+  register: demo_os_key_colons
+  changed_when: false
+
+- name: Check it is the key the image is signed with
+  ansible.builtin.assert:
+    that:
+      - image.fingerprint in (demo_os_key_colons.stdout_lines | select('match', '^fpr:') | map('split', ':') | map(attribute=9) | list)
+    fail_msg: The downloaded signing key is not {{ image.fingerprint }}.
+    quiet: true
+
+- name: Read the key
+  ansible.builtin.slurp:
+    src: /var/tmp/mde-release-demo/os-signing-key.asc
+  register: demo_os_key
+
+- name: Add the key to Katello as a content credential
+  theforeman.foreman.content_credential:
+    name: "{{ content.os.gpg_key_name }}"
+    content_type: gpg_key
+    content: "{{ demo_os_key.content | b64decode }}"
+
+- name: Make the operating system's product
+  theforeman.foreman.product:
+    name: "{{ content.os.product.name }}"
+    label: "{{ content.os.product.label }}"
+    gpg_key: "{{ content.os.gpg_key_name }}"
+
+- name: Make its repositories, downloading on demand
+  theforeman.foreman.repository:
+    name: "{{ item.name }}"
+    product: "{{ content.os.product.name }}"
+    content_type: yum
+    url: "{{ item.url }}"
+    download_policy: on_demand
+    unprotected: true
+  loop: "{{ content.os.repositories }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: demo_os_repositories
+
+# Only new repositories: a sync of metadata takes a minute or two each, and the content view keeps
+# what it published until the next publish.
+- name: Sync the new repositories
+  theforeman.foreman.repository_sync:
+    product: "{{ content.os.product.name }}"
+    repository: "{{ item.item.name }}"
+  loop: "{{ demo_os_repositories.results | selectattr('changed') | list }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  register: demo_os_sync
+  until: demo_os_sync is succeeded
+  retries: 3
+  delay: 60
