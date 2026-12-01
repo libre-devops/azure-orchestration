@@ -295,6 +295,14 @@ Deploy with the `MDE RHEL offline VM - deploy` workflow (`just deploy-offline de
 with `MDE RHEL offline VM - destroy`. A failed local apply leaves its bastion to
 `just close mde-rhel-offline mde-rhel-offline`.
 
+## mdatp release demo
+
+[`mde-release-demo`](./mde-release-demo) takes an `mdatp` release from packages.microsoft.com
+through Katello (for Satellite) to a test host an OpenVox server (for Puppet) manages, tests it and
+promotes it to Prod on approval, on a laptop or in Azure, with a report of every step. Its README
+says how long each part takes, and which parts an estate with Satellite and Puppet servers already
+has.
+
 ## Developing
 
 `just validate` runs what CI runs: `terraform fmt`, `validate` and `tflint` for every stack and a

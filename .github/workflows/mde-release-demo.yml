@@ -85,7 +85,7 @@ jobs:
     permissions:
       id-token: write
       contents: read
-    with: { recipe: step-1, environment: "${{ needs.plan.outputs.environment }}" }
+    with: { recipe: step-1, environment: "${{ needs.plan.outputs.environment }}", scenario: "${{ inputs.scenario }}" }
     secrets:
       TFSTATE_RESOURCE_GROUP: ${{ secrets.TFSTATE_RESOURCE_GROUP }}
       TFSTATE_STORAGE_ACCOUNT: ${{ secrets.TFSTATE_STORAGE_ACCOUNT }}

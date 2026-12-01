@@ -26,6 +26,10 @@ on:
         description: The calling workflow's jobs and their results (toJSON(needs)), for the scenario's report.
         type: string
         default: ""
+      scenario:
+        description: The scenario, which names the run that step 1 starts.
+        type: string
+        default: ""
     secrets:
       TFSTATE_RESOURCE_GROUP:
         required: true
@@ -48,6 +52,7 @@ jobs:
     env:
       DEMO_TARGET: azure
       DEMO_CI_JOBS: ${{ inputs.jobs }}
+      DEMO_SCENARIO: ${{ inputs.scenario }}
       JUST_VERSION: "1.59.0"
       ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
       ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}

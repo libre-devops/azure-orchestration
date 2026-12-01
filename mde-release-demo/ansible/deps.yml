@@ -76,11 +76,13 @@
 
     # Galaxy is a network service like any other, so every install retries. --no-cache (collections
     # only): a stale or half-written response cache once failed one ("Missing expected 'results'").
+    # --force (roles only): ansible-galaxy skips a role already installed at another version, and
+    # has no upgrade for roles, so a new pin would otherwise never reach a machine that had the old.
     - name: Install the collections and roles the demo and the release playbooks need
       ansible.builtin.command:
         argv: >-
           {{ [ansible_playbook_python | dirname ~ '/ansible-galaxy', item.kind, 'install']
-             + (['--no-cache'] if item.kind == 'collection' else [])
+             + (['--no-cache'] if item.kind == 'collection' else ['--force'])
              + ['-r', item.requirements, '-p', demo_repo_dir ~ '/.ansible/' ~ item.kind ~ 's'] }}
       loop:
         - { kind: collection, requirements: "{{ demo_repo_dir }}/requirements.yml" }
