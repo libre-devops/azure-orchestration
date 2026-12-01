@@ -65,6 +65,16 @@
           register: demo_egress_ip
           changed_when: false
 
+        # Remove cannot restore what Add saw when each runs in a pwsh process of its own, so the
+        # account's own settings are read here and put back in the always block.
+        - name: Read the state account's network settings
+          ansible.builtin.command:
+            argv: [az, storage, account, show, --resource-group, "{{ demo_state.resource_group }}", --name, "{{ demo_state.storage_account }}",
+                   --query, "{publicNetworkAccess: publicNetworkAccess, defaultAction: networkRuleSet.defaultAction, bypass: networkRuleSet.bypass}",
+                   --output, json]
+          register: demo_state_network
+          changed_when: false
+
         - name: Open the state account's firewall to this machine
           ansible.builtin.command:
             argv: [pwsh, -NoProfile, -Command,
@@ -167,11 +177,22 @@
           ansible.builtin.debug:
             msg: "{{ demo_apply.stdout.splitlines() }}"
       always:
-        - name: Close the state account's firewall again
+        - name: Close the state account's firewall to this machine again
           ansible.builtin.command:
             argv: [pwsh, -NoProfile, -Command,
-                   "{{ demo_pwsh_import }}; Remove-LdoStorageCurrentIpRule {{ demo_state_args }} -SoftFail"]
+                   "{{ demo_pwsh_import }}; Remove-LdoStorageCurrentIpRule {{ demo_state_args }} -RuleOnly -SoftFail"]
           changed_when: true
+
+        - name: Put the state account's network settings back as they were
+          ansible.builtin.command:
+            argv: >-
+              {{ ['az', 'storage', 'account', 'update', '--resource-group', demo_state.resource_group, '--name', demo_state.storage_account,
+                  '--public-network-access', demo_was.publicNetworkAccess, '--default-action', demo_was.defaultAction, '--output', 'none']
+                 + (['--bypass'] + demo_was.bypass.split(', ') if demo_was.bypass else []) }}
+          vars:
+            demo_was: "{{ demo_state_network.stdout | from_json }}"
+          changed_when: true
+          when: demo_state_network.stdout is defined
 
         # Only this machine's rule: the apply has just written the vault's network settings, which
         # restoring the settings from before the run would overwrite (as the terraform-azure action
