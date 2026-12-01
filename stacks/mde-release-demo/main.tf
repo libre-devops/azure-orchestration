@@ -174,31 +174,9 @@ module "nsg_test" {
       destination_address_prefix = var.address_space.standing
       description                = "Content from Katello, and catalogues from the OpenVox server."
     }
-    # Azure's own platform endpoints, which an explicit deny would otherwise block: the platform DNS
-    # (the private zone's names), the instance metadata service cloud-init reads, and the WireServer
-    # the VM agent reports to (learn.microsoft.com/azure/virtual-network/service-tags-overview).
-    "AllowAzurePlatformDns" = {
-      priority                   = 110
-      direction                  = "Outbound"
-      access                     = "Allow"
-      protocol                   = "*"
-      source_port_range          = "*"
-      destination_port_range     = "53"
-      source_address_prefix      = "*"
-      destination_address_prefix = "AzurePlatformDNS"
-      description                = "Name resolution, the private DNS zone among it."
-    }
-    "AllowAzurePlatformImds" = {
-      priority                   = 120
-      direction                  = "Outbound"
-      access                     = "Allow"
-      protocol                   = "Tcp"
-      source_port_range          = "*"
-      destination_port_range     = "80"
-      source_address_prefix      = "*"
-      destination_address_prefix = "AzurePlatformIMDS"
-      description                = "The instance metadata service, which cloud-init reads."
-    }
+    # The platform DNS and the instance metadata service stay reachable: Azure allows them unless a
+    # Deny rule names their service tags (AzurePlatformDNS, AzurePlatformIMDS), which accept nothing
+    # but Deny. The WireServer, which the VM agent reports to, is allowed explicitly.
     "AllowWireServer" = {
       priority                   = 130
       direction                  = "Outbound"
