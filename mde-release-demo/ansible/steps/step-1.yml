@@ -52,15 +52,25 @@
       register: demo_repolist
       changed_when: false
 
+    # On both targets the host has no way out, though on Azure it has a default route (the
+    # subnet's gateway): no NAT gateway, no default outbound access, and an NSG that denies the rest.
+    # So the check is whether it can reach the internet, not whether it has a route.
+    - name: Try to reach the internet
+      ansible.builtin.uri:
+        url: https://repo.almalinux.org/
+        timeout: 10
+      register: demo_internet
+      failed_when: false
+
     - name: Say so
       ansible.builtin.assert:
         that:
           - demo_repolist.stdout_lines | length <= 1
-          - ansible_facts.default_ipv4 | default({}) | length == 0
+          - demo_internet.status | default(-1) == -1
         fail_msg: >-
-          The test host should start with no repository enabled and no default route: repositories
-          {{ demo_repolist.stdout_lines }}, default route {{ ansible_facts.default_ipv4 | default({}) }}.
-        success_msg: "{{ ansible_facts.fqdn }}: AlmaLinux {{ ansible_facts.distribution_version }}, no repository enabled, no route out."
+          The test host should start with no repository enabled and no way out: repositories
+          {{ demo_repolist.stdout_lines }}, and https://repo.almalinux.org/ answered {{ demo_internet.status | default('?') }}.
+        success_msg: "{{ ansible_facts.fqdn }}: AlmaLinux {{ ansible_facts.distribution_version }}, no repository enabled, no way out."
 
 - name: End step 1
   ansible.builtin.import_playbook: _end.yml
