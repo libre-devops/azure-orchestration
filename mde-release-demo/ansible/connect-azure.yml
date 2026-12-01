@@ -64,7 +64,7 @@
           ansible.builtin.include_tasks: tasks/azure_tunnel.yml
           loop: >-
             {%- set tunnels = namespace(items=[{'name': 'katello_https', 'role': 'standing', 'resource_port': 443}]) -%}
-            {%- for role in demo_connected_roles -%}
+            {%- for role in demo_connected_roles if (role ~ '_ssh') in azure.tunnels -%}
             {%- set tunnels.items = tunnels.items + [{'name': role ~ '_ssh', 'role': role, 'resource_port': 22}] -%}
             {%- endfor -%}
             {{ tunnels.items }}

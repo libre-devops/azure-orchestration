@@ -160,7 +160,18 @@ module "nsg_test" {
       destination_port_range     = "22"
       source_address_prefix      = module.subnet_calculator.cidrs_map["AzureBastionSubnet"]
       destination_address_prefix = "*"
-      description                = "Ansible, through the bastion."
+      description                = "A person, through the bastion in the portal."
+    }
+    "AllowSshFromStanding" = {
+      priority                   = 110
+      direction                  = "Inbound"
+      access                     = "Allow"
+      protocol                   = "Tcp"
+      source_port_range          = "*"
+      destination_port_range     = "22"
+      source_address_prefix      = module.subnet_calculator.cidrs_map[local.subnet_standing]
+      destination_address_prefix = "*"
+      description                = "Ansible, through Katello as its jump host, so a reboot of the test host does not break the bastion tunnel."
     }
     "DenyAllOtherInbound" = {
       priority                   = 4096

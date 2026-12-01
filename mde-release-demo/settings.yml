@@ -166,7 +166,7 @@ azure:
   shutdown: {time: "1900", timezone: GMT Standard Time}
   # Local ports of the bastion tunnels the steps open: SSH to each VM, and Katello's HTTPS for the
   # release playbooks' API calls and the web UI.
-  tunnels: {standing_ssh: 2210, test_host_ssh: 2220, katello_https: 8443}
+  tunnels: {standing_ssh: 2210, katello_https: 8443}
   # LibreDevOpsHelpers, for the egress IP and the firewall rules on the vault and the state account.
   # renovate: datasource=custom.powershellgallery depName=LibreDevOpsHelpers
   libre_devops_helpers: 3.0.1

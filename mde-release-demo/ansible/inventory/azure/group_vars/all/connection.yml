@@ -5,10 +5,13 @@ demo_cache_dir: "{{ (inventory_dir ~ '/../../../../.cache/mde-release-demo') | a
 demo_secrets_dir: "{{ demo_cache_dir }}/secrets/azure"
 ansible_user: "{{ azure.admin_user }}"
 ansible_ssh_private_key_file: "{{ demo_secrets_dir }}/id_rsa"
-# Every tunnel is 127.0.0.1, and each new test host has a new key on the same port, so the host
-# keys are kept apart from the local target's and forgotten when a VM goes.
-ansible_ssh_common_args: >-
+# The host keys are kept apart from the local target's, as each new test host has a new key under
+# the same name, and forgotten when a VM goes. Keepalives end a connection the bastion has dropped
+# within a minute, rather than leaving a task waiting on it.
+demo_ssh_args: >-
   -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile={{ demo_cache_dir }}/known_hosts_azure -o WarnWeakCrypto=no
+  -o ServerAliveInterval=15 -o ServerAliveCountMax=4
+ansible_ssh_common_args: "{{ demo_ssh_args }}"
 
 # Katello, as the control node reaches it: through the bastion tunnel to its HTTPS, by the name on
 # its certificate, which the hosts entry points at the tunnel.

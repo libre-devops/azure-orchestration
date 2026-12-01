@@ -227,12 +227,14 @@
       register: demo_pkill
       changed_when: demo_pkill.rc == 0
       failed_when: demo_pkill.rc > 1
-      when: demo_action == 'down'
+      when: demo_action == 'down' and (item ~ '_ssh') in azure.tunnels
 
     - name: Forget the host keys of the VMs that went
       ansible.builtin.known_hosts:
         path: "{{ demo_cache_dir }}/known_hosts_azure"
-        name: "[127.0.0.1]:{{ azure.tunnels[item ~ '_ssh'] }}"
+        name: >-
+          {{ ('[127.0.0.1]:' ~ azure.tunnels[item ~ '_ssh']) if (item ~ '_ssh') in azure.tunnels
+             else hostvars[groups[item] | first].ansible_host }}
         state: absent
       loop: "{{ demo_roles }}"
       when: demo_action == 'down'
