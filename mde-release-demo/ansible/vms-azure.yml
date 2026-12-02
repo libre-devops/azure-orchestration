@@ -10,7 +10,8 @@
 #
 # down with the standing VM destroys the whole stack. The state is in the storage account the
 # TFSTATE_RESOURCE_GROUP, TFSTATE_STORAGE_ACCOUNT and TFSTATE_BLOB_CONTAINER environment variables
-# name; LibreDevOpsHelpers opens its firewall to this machine for the run, and closes it again.
+# name; LibreDevOpsHelpers opens its firewall to this machine for the run (or, when that does not
+# let this machine in, the account allows all networks for the run), and it is closed again.
 - name: The Azure VMs
   hosts: localhost
   gather_facts: false
@@ -58,6 +59,18 @@
       when: demo_action in ['up', 'down', 'apply']
       environment:
         ARM_SUBSCRIPTION_ID: "{{ (demo_account.stdout | from_json).id }}"
+      vars:
+        demo_init_argv:
+          - terraform
+          - "-chdir={{ demo_stack_dir }}"
+          - init
+          - -input=false
+          - -reconfigure
+          - "-backend-config=resource_group_name={{ demo_state.resource_group }}"
+          - "-backend-config=storage_account_name={{ demo_state.storage_account }}"
+          - "-backend-config=container_name={{ demo_state.container }}"
+          - "-backend-config=key=mde-release-demo-{{ azure.workspace }}.tfstate"
+          - -backend-config=use_azuread_auth=true
       block:
         - name: Find this machine's egress IP, with LibreDevOpsHelpers
           ansible.builtin.command:
@@ -88,24 +101,45 @@
             argv: [pwsh, -NoProfile, -Command, "{{ demo_pwsh_import }}; Add-LdoKeyVaultCurrentIpRule {{ demo_kv_args }} -SoftFail"]
           changed_when: true
 
+        # An IP rule does not let every client in: Microsoft's documentation says traffic from a
+        # subnet with a storage service endpoint does not use a public address, so IP rules have no
+        # effect on it, and on 2 December 2026 one of GitHub's hosted runners (172.210.143.53, East US
+        # 2) got 403s for minutes with its address allowed. So when the rule has not let this machine
+        # in after a minute, the account allows all networks until the always block puts its settings
+        # back; it still takes Entra ID sign-in, with shared keys off. Craig chose this the same day.
         - name: Initialise the stack on its remote state
           ansible.builtin.command:
-            argv:
-              - terraform
-              - "-chdir={{ demo_stack_dir }}"
-              - init
-              - -input=false
-              - -reconfigure
-              - "-backend-config=resource_group_name={{ demo_state.resource_group }}"
-              - "-backend-config=storage_account_name={{ demo_state.storage_account }}"
-              - "-backend-config=container_name={{ demo_state.container }}"
-              - "-backend-config=key=mde-release-demo-{{ azure.workspace }}.tfstate"
-              - -backend-config=use_azuread_auth=true
+            argv: "{{ demo_init_argv }}"
           register: demo_init
           changed_when: false
-          until: demo_init is succeeded
+          failed_when: false
+          until: demo_init.rc == 0
+          retries: 2
+          delay: 30
+
+        - name: Allow all networks on the state account, as the IP rule did not let this machine in
+          ansible.builtin.command:
+            argv: [az, storage, account, update, --resource-group, "{{ demo_state.resource_group }}", --name, "{{ demo_state.storage_account }}",
+                   --public-network-access, Enabled, --default-action, Allow, --output, none]
+          changed_when: true
+          when: demo_init.rc != 0 and 'AuthorizationFailure' in demo_init.stderr
+
+        - name: Say the state account was open to all networks
+          ansible.builtin.debug:
+            msg: >-
+              The state account's IP rule for {{ demo_egress_ip.stdout | trim }} did not let this machine in, so the
+              account allows all networks (Entra ID sign-in only) until this play puts its settings back.
+          when: demo_init.rc != 0 and 'AuthorizationFailure' in demo_init.stderr
+
+        - name: Initialise the stack on its remote state, again
+          ansible.builtin.command:
+            argv: "{{ demo_init_argv }}"
+          register: demo_init_again
+          changed_when: false
+          until: demo_init_again is succeeded
           retries: 5
           delay: 30
+          when: demo_init.rc != 0
 
         - name: Read what exists now
           ansible.builtin.command:
