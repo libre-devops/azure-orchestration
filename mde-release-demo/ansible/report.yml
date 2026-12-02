@@ -10,6 +10,7 @@
   hosts: localhost
   gather_facts: false
   vars:
+    demo_scenario: "{{ (demo_run_dir | basename).split('-', 1) | last }}"
     demo_step_titles:
       step-1: "Step 1: build the test host"
       step-2: "Step 2: check Katello and the OpenVox server"
@@ -97,8 +98,21 @@
               'demo_commit': lookup('ansible.builtin.env', 'GITHUB_SHA') | default(demo_commit.stdout | default(''), true),
               'release_playbooks': 'ansible-mde-satellite-release ' ~ release_repo.version ~ ' (' ~ release_repo.commit[:12] ~ ')',
               'files': 'the mde-release-demo-report artefact' if demo_ci_run | length > 0 else demo_run_dir}
-             | combine({'ci_run': demo_ci_run} if demo_ci_run | length > 0 else {}) }}
-        demo_scenario: "{{ (demo_run_dir | basename).split('-', 1) | last }}"
+             | combine({'ci_run': demo_ci_run} if demo_ci_run | length > 0 else {})
+             | combine(lookup('ansible.builtin.template', 'templates/report-facts.yml.j2') | from_yaml) }}
+        # The whole report in the job's summary after step 7 or a failure; each step's own summary
+        # is the short table below.
+        test_results_report_github_step_summary: "{{ demo_step | default('') == 'step-7' or demo_step_failed | default(false) | bool }}"
+
+    # GitHub shows every job's summary on the run's page, so each step adds a short table of the
+    # steps so far, at the top of its own; the whole report follows it after step 7 or a failure.
+    - name: Put the steps so far at the top of the job's summary
+      ansible.builtin.blockinfile:
+        path: "{{ lookup('ansible.builtin.env', 'GITHUB_STEP_SUMMARY') }}"
+        marker: "<!-- {mark} mde-release-demo steps -->"
+        insertbefore: BOF
+        block: "{{ lookup('ansible.builtin.template', 'templates/pipeline-summary.md.j2') }}"
+      when: lookup('ansible.builtin.env', 'GITHUB_STEP_SUMMARY') | default('', true) | length > 0
 
     - name: Say where it is
       ansible.builtin.debug:

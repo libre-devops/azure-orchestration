@@ -3,9 +3,10 @@ name: MDE release demo - one step
 # Runs one of the demo's recipes against the Azure target, as the mde-release-demo and
 # mde-release-demo-bastion workflows call it: the same `just` recipe as on a laptop, with
 # DEMO_TARGET=azure. The run's directory goes from job to job as the mde-release-demo-run artefact,
-# and the step's "Show now" line goes to the job summary. Every step writes the run's report so far
-# to its summary too, and publishes it with the run's records, logs and test reports (not the
-# packages) as the mde-release-demo-report artefact, replaced by each job. The environment holds a job for approval
+# Every step puts a short table of the steps so far at the top of its job summary (the whole report
+# follows it after step 7 or a failure), and publishes the report so far with the run's records,
+# logs, test reports and mdatp's evidence (not the packages) as the mde-release-demo-report
+# artefact, replaced by each job. The environment holds a job for approval
 # when it has reviewers (production before a release, demo-pause between steps in a demo).
 on:
   workflow_call:
@@ -76,14 +77,6 @@ jobs:
           ARGUMENT: ${{ inputs.argument }}
           DEMO_RELEASE_CONFIRM: approved
         run: uvx --from "rust-just==${JUST_VERSION}" just "${RECIPE}" ${ARGUMENT:+"${ARGUMENT}"}
-
-      - name: Say what to show
-        if: always()
-        run: |
-          run="$(cat .cache/mde-release-demo/current-run 2>/dev/null || true)"
-          if [ -n "${run}" ] && [ -f "${run}/show-now.md" ]; then
-            { echo "### Show now"; tail -n 1 "${run}/show-now.md"; } >>"${GITHUB_STEP_SUMMARY}"
-          fi
 
       # Never the secrets: each job reads them from the vault again.
       - name: Pass the run's files on

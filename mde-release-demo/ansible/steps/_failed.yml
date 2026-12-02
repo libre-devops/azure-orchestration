@@ -73,6 +73,7 @@
                        'seconds': (demo_step_epoch_end | int) - (demo_step_record.epoch | int),
                        'evidence': demo_step_evidence | default([]),
                        'log_file': demo_step_log_file,
+                       'files_dir': demo_step_files_dir,
                        'error_detail': demo_error_detail,
                        'error': demo_error}) | to_nice_json }}
                 dest: "{{ demo_step_record.dir }}/steps/{{ demo_step_record.id }}.json"
@@ -90,3 +91,5 @@
 
 - name: Write the run's report so far
   ansible.builtin.import_playbook: ../report.yml
+  vars:
+    demo_step_failed: true

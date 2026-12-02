@@ -7,6 +7,13 @@ release_artifacts_dir: >-
   {{ lookup('ansible.builtin.file', demo_run_dir ~ '/current-release', errors='ignore') | default(demo_run_dir ~ '/no-release', true) | trim }}
 release_test_snapshot_dir: "{{ demo_run_dir }}/snapshots"
 
+# mde_linux_checks keeps what its probes read, mdatp's health and Microsoft's diagnostic package
+# (mdatp's own logs, from mdatp diagnostic create) beside each release's test report, or the
+# snapshot's, for the scenario's report to link to.
+mde_linux_checks_evidence_dir: >-
+  {{ (release_test_snapshot_dir if release_test_phase | default('') == 'snapshot' else release_artifacts_dir) ~ '/evidence' }}
+mde_linux_checks_collect_diagnostics: always
+
 # For the scenario's report: Ansible's log (log_path in ansible.cfg), from which each step keeps its
 # own lines, and what each step's record draws from the release's manifest, or the snapshot.
 demo_log: "{{ lookup('ansible.builtin.config', 'DEFAULT_LOG_PATH') | default('', true) }}"
@@ -48,3 +55,7 @@ release_puppet_environment: "{{ openvox_environments[0] }}"
 release_puppet_pin_host: katello
 release_puppet_pin_file: "/srv/openvox/code/environments/{{ openvox_environments[0] }}/data/pin.yaml"
 release_test_rollback_waivers: "{{ rollback_waivers }}"
+# Where a step's files are, relative to the run: its release's directory, or the snapshot's.
+demo_step_files_dir: >-
+  {{ ((release_test_snapshot_dir if demo_step == 'snapshot' else release_artifacts_dir) | replace(demo_run_dir ~ '/', ''))
+     if demo_step in demo_step_evidence_stages else '' }}

@@ -1,0 +1,21 @@
+{#- The short summary each step's job puts at the top of its summary on GitHub: the steps so far,
+    from their records (demo_report_records), and where the whole report is. -#}
+{% set facts = lookup('ansible.builtin.template', 'templates/report-facts.yml.j2') | from_yaml %}
+### mdatp release demo: {{ demo_scenario }} on {{ demo_target }}
+
+{% for key, value in facts.items() %}
+- **{{ key }}**: {{ value }}
+{% endfor %}
+
+| Step | Result | Started (UTC) | Took | Show now |
+|---|---|---|---|---|
+{% for r in demo_report_records | default([]) %}
+{% set took = '' if r.seconds is not defined else (((r.seconds | int // 60) ~ ' min ' ~ (r.seconds | int % 60) ~ ' s') if r.seconds | int >= 60 else (r.seconds | int ~ ' s')) %}
+| {{ demo_step_titles[r.step] | default(r.step) | replace('{version}', r.version | default('')) }} | {{ {'passed': 'Passed', 'failed': '**Failed**'}.get(r.status, '**Did not finish**') }} | {{ r.started[11:19] }} | {{ took }} | {{ (r.show | default('')) | replace('|', '\|') }} |
+{% endfor %}
+{% for r in demo_report_records | default([]) if r.status == 'failed' %}
+
+**{{ demo_step_titles[r.step] | default(r.step) | replace('{version}', r.version | default('')) }} failed.** {{ r.error_detail | default('') | replace('|', '\|') }}
+{% endfor %}
+
+The whole report, with every step's evidence and links to its Ansible log, the test reports and mdatp's own logs: `report/scenario-report.html` in the `mde-release-demo-report` artefact{{ (' of [this run](' ~ demo_ci_run ~ ')') if demo_ci_run | length > 0 }}.

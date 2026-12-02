@@ -1,0 +1,27 @@
+{#- The facts at the top of the scenario's report, from the run's manifests (demo_manifests) and step
+    records (demo_report_records): what the test host ended up running, what Test and Prod offer
+    after this run, and how long the run took. -#}
+{% set ns = namespace(installed='', test='', prod='') %}
+{% for m in demo_manifests | default([]) %}
+{% set d = m.details | default({}) %}
+{% set evr = m.packages | default([]) | map(attribute='evr') | join(', ') %}
+{% for host, r in (d.installed | default({})).items() %}
+{% set ns.installed = 'mdatp ' ~ r.version | default('?') ~ ' on ' ~ host %}
+{% endfor %}
+{% for v in d.staged.versions | default([]) %}
+{% set ns.test = 'Content view ' ~ v.content_view ~ ' ' ~ v.version ~ ' (mdatp ' ~ evr ~ ')' %}
+{% if d.released is defined %}{% set ns.prod = 'Content view ' ~ v.content_view ~ ' ' ~ v.version ~ ' (mdatp ' ~ evr ~ ')' %}{% endif %}
+{% endfor %}
+{% endfor %}
+{% set records = demo_report_records | default([]) %}
+{% if records %}
+{% set last = records | last %}
+{% set total = (last.epoch | int) + (last.seconds | default(0) | int) - (records | first).epoch | int %}
+{% set took = ((total // 3600) ~ ' h ' ~ (total % 3600 // 60) ~ ' min') if total >= 3600 else (((total // 60) ~ ' min ' ~ (total % 60) ~ ' s') if total >= 60 else (total ~ ' s')) %}
+{% else %}
+{% set took = '' %}
+{% endif %}
+mdatp on the test host: {{ (ns.installed or 'Nothing installed yet') | to_json }}
+In Test after this run: {{ (ns.test or 'Nothing staged yet') | to_json }}
+In Prod after this run: {{ (ns.prod or 'Not changed by this run') | to_json }}
+Steps so far took: {{ took | to_json }}

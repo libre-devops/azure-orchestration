@@ -28,7 +28,8 @@
                    'seconds': (demo_step_epoch_end | int) - (demo_step_record.epoch | int),
                    'show': demo_show,
                    'evidence': demo_step_evidence,
-                   'log_file': demo_step_log_file}) | to_nice_json }}
+                   'log_file': demo_step_log_file,
+                   'files_dir': demo_step_files_dir}) | to_nice_json }}
             dest: "{{ demo_step_record.dir }}/steps/{{ demo_step_record.id }}.json"
             mode: "0644"
 

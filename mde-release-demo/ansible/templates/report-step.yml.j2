@@ -11,14 +11,33 @@ started: {{ record.started | to_json }}
 {% if record.finished is defined %}
 finished: {{ record.finished | to_json }}
 {% endif %}
-properties:
-{% if record.version | default('') %}
-  version: {{ record.version | to_json }}
+{% set ns = namespace(props={}) %}
+{% if record.version | default('') %}{% set ns.props = ns.props | combine({'version': record.version}) %}{% endif %}
+{% if record.show is defined %}{% set ns.props = ns.props | combine({'show': record.show}) %}{% endif %}
+{% if record.log_file | default('') %}{% set ns.props = ns.props | combine({'Ansible log': '../' ~ record.log_file}) %}{% endif %}
+{% set files = record.files_dir | default('') %}
+{% if files %}
+{% set here = demo_run_dir ~ '/' ~ files %}
+{% if record.step in ['step-3', 'step-4', 'step-6'] and (here ~ '/manifest.json') is file %}
+{% set ns.props = ns.props | combine({'Release manifest': '../' ~ files ~ '/manifest.json'}) %}
 {% endif %}
-{% if record.show is defined %}
-  show: {{ record.show | to_json }}
+{% if record.step == 'step-6' and (here ~ '/release-report.md') is file %}
+{% set ns.props = ns.props | combine({'Release report': '../' ~ files ~ '/release-report.md'}) %}
 {% endif %}
-  log: {{ ((record.log_file ~ " in the run's files") if record.log_file | default('') else 'none kept') | to_json }}
+{% if record.step in ['step-5', 'snapshot'] and (here ~ '/test-results/test-results.html') is file %}
+{% set ns.props = ns.props | combine({'Test report': '../' ~ files ~ '/test-results/test-results.html'}) %}
+{% endif %}
+{% if record.step in ['step-5', 'snapshot'] %}
+{# fileglob takes a pattern in the file's name only, so each test host's directory in turn. #}
+{% for host in groups['release_test'] | default([]) %}
+{% for path in query('ansible.builtin.fileglob', here ~ '/evidence/' ~ host ~ '/*') | sort %}
+{% set name = host ~ '/' ~ (path | basename) %}
+{% set ns.props = ns.props | combine({'mdatp evidence: ' ~ name: '../' ~ files ~ '/evidence/' ~ name}) %}
+{% endfor %}
+{% endfor %}
+{% endif %}
+{% endif %}
+properties: {{ ns.props | to_json }}
 checks:
   - id: completed
     name: The step completed
