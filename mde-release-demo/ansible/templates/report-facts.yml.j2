@@ -8,6 +8,10 @@
 {% for host, r in (d.installed | default({})).items() %}
 {% set ns.installed = 'mdatp ' ~ r.version | default('?') ~ ' on ' ~ host %}
 {% endfor %}
+{% if d.staged is defined and not d.staged.versions | default([]) %}
+{% set ns.test = 'mdatp ' ~ evr ~ ' (the manifest does not record its content view version)' %}
+{% if d.released is defined %}{% set ns.prod = ns.test %}{% endif %}
+{% endif %}
 {% for v in d.staged.versions | default([]) %}
 {% set ns.test = 'Content view ' ~ v.content_view ~ ' ' ~ v.version ~ ' (mdatp ' ~ evr ~ ')' %}
 {% if d.released is defined %}{% set ns.prod = 'Content view ' ~ v.content_view ~ ' ' ~ v.version ~ ' (mdatp ' ~ evr ~ ')' %}{% endif %}

@@ -50,6 +50,20 @@
       loop_control:
         label: "{{ item | basename }}"
 
+    # A step run again after it failed (a job rerun in CI, or the recipe run again) leaves a record
+    # of each attempt. The failed one stays in the report, as a warning naming the run that passed.
+    - name: Note the failed attempts that a later run of the same step passed
+      ansible.builtin.set_fact:
+        demo_report_reruns: >-
+          {%- set reruns = namespace(map={}) -%}
+          {%- for r in demo_report_records | default([]) if r.status != 'passed' -%}
+          {%- for later in demo_report_records if later.id[3:] == r.id[3:] and later.status == 'passed'
+                and later.epoch | int > r.epoch | int and r.id not in reruns.map -%}
+          {%- set reruns.map = reruns.map | combine({r.id: later}) -%}
+          {%- endfor -%}
+          {%- endfor -%}
+          {{ reruns.map }}
+
     - name: Read the manifests
       ansible.builtin.set_fact:
         demo_manifests: "{{ demo_manifests | default([]) + [lookup('ansible.builtin.file', item) | from_json] }}"

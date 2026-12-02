@@ -6,7 +6,9 @@
               else (record.seconds | default(0) | int ~ ' s') %}
 schema: libre_devops.test_results/v1
 suite: {{ ('demo_' ~ record.id | regex_replace('[^A-Za-z0-9_.-]', '_')) | to_json }}
-name: {{ (demo_step_titles[record.step] | default(record.step) | replace('{version}', record.version | default(''))) | to_json }}
+{% set rerun = demo_report_reruns[record.id] | default({}) %}
+name: {{ (demo_step_titles[record.step] | default(record.step) | replace('{version}', record.version | default(''))
+          ~ (' (failed, then passed when run again)' if rerun else '')) | to_json }}
 started: {{ record.started | to_json }}
 {% if record.finished is defined %}
 finished: {{ record.finished | to_json }}
@@ -41,7 +43,7 @@ properties: {{ ns.props | to_json }}
 checks:
   - id: completed
     name: The step completed
-    severity: critical
+    severity: {{ 'info' if rerun else 'critical' }}
     category: step
 {% if record.status == 'passed' %}
     status: passed
@@ -49,7 +51,8 @@ checks:
     duration_seconds: {{ record.seconds | int }}
 {% elif record.status == 'failed' %}
     status: failed
-    detail: {{ record.error_detail | default('The step failed.') | to_json }}
+    detail: {{ ((('Passed when run again at ' ~ rerun.started[11:19] ~ ' UTC (' ~ rerun.id ~ '). ') if rerun else '')
+                ~ record.error_detail | default('The step failed.')) | to_json }}
 {% if record.error | default('') %}
     output: {{ record.error | to_json }}
 {% endif %}
@@ -60,7 +63,8 @@ checks:
 {% endif %}
 {% else %}
     status: error
-    detail: {{ ('Started at ' ~ record.started[11:19] ~ ' UTC and never finished: its job was cancelled, or the machine stopped.') | to_json }}
+    detail: {{ ((('Passed when run again at ' ~ rerun.started[11:19] ~ ' UTC (' ~ rerun.id ~ '). ') if rerun else '')
+                ~ 'Started at ' ~ record.started[11:19] ~ ' UTC and never finished: its job was cancelled, or the machine stopped.') | to_json }}
 {% endif %}
 {% for check in record.evidence | default([]) %}
   - {{ check | to_json }}
