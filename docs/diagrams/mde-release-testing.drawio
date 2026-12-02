@@ -145,7 +145,7 @@
         <mxCell id="c48" value="&lt;b&gt;Review&lt;/b&gt;&lt;br&gt;Read the report: what failed, why, what to do. Waive what is accepted, with a reason and an expiry." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;align=left;verticalAlign=middle;spacing=6;arcSize=12;" parent="c47" vertex="1">
           <mxGeometry x="20" y="45" width="360" height="110" as="geometry" />
         </mxCell>
-        <mxCell id="c49" value="&lt;b&gt;Approve and publish&lt;/b&gt;&lt;br&gt;Promote the release (at work: to the production Satellite content view)." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;align=left;verticalAlign=middle;spacing=6;arcSize=12;" parent="c47" vertex="1">
+        <mxCell id="c49" value="&lt;b&gt;Approve and publish&lt;/b&gt;&lt;br&gt;Promote the release (with Satellite: to the production content view)." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;align=left;verticalAlign=middle;spacing=6;arcSize=12;" parent="c47" vertex="1">
           <mxGeometry x="420" y="45" width="330" height="110" as="geometry" />
         </mxCell>
         <mxCell id="c50" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#1E3A8A;strokeWidth=2;fontSize=11;labelBackgroundColor=#FFFFFF;" parent="1" edge="1" source="c48" target="c49">

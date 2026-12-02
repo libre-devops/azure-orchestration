@@ -13,10 +13,11 @@ version, upgrade to the latest, and roll back.
 Every scenario ends with a report of what happened at each step, when, and the evidence: in the run's
 `report` directory, in each job's summary in CI, and in the `mde-release-demo-report` artefact.
 
-The diagrams are in [`docs/diagrams/mde-release-demo.drawio`](../docs/diagrams/mde-release-demo.drawio),
-four pages: the release, the local target, the Azure target, and the four scenarios with their
-times. GitHub does not draw `.drawio` files: open it in [draw.io](https://app.diagrams.net) or the
-desktop app.
+The diagrams below are draw.io's, from
+[`docs/diagrams/mde-release-demo.drawio`](../docs/diagrams/mde-release-demo.drawio).
+`just diagrams` exports each of its pages to [`docs/diagrams/export`](../docs/diagrams/export) as an
+SVG with the diagram embedded, so GitHub shows them and draw.io still opens them for editing: run
+it after changing the diagrams.
 
 ## What it shows
 
@@ -36,40 +37,7 @@ desktop app.
 
 ## How a release moves
 
-```mermaid
-flowchart LR
-    pmc(["packages.microsoft.com"]) --> dl["3 Download and verify<br/>rpm_repo_download"]
-    dl --> lib
-
-    subgraph katello["Katello (for Satellite): content view MDE release"]
-        direction LR
-        lib["Library"] --> test["Test"] --> prod["Prod"]
-    end
-
-    subgraph openvox["OpenVox server (for Puppet)"]
-        direction LR
-        dev["dev environment<br/>the pinned version"] --> production["production environment"]
-    end
-
-    subgraph host["Test host: no repository, no route out"]
-        agent["4 Agent run<br/>installs mdatp"]
-    end
-
-    test -->|packages| agent
-    dev -->|catalogue| agent
-    agent --> checks["5 Test<br/>mde_linux_checks"]
-    checks --> report["Report<br/>test_results_report"]
-    report --> approve{"Approve"}
-    approve -->|"6 promote"| prod
-    approve -->|"6 copy dev over production"| production
-
-    classDef role fill:#e1d5e7,stroke:#9673a6,color:#000
-    classDef people fill:#fff2cc,stroke:#d6b656,color:#000
-    classDef live fill:#d5e8d4,stroke:#82b366,color:#000
-    class dl,checks,report role
-    class approve people
-    class prod,production live
-```
+![An mdatp release, from Microsoft to Prod](../docs/diagrams/export/mde-release-demo-The-release.svg)
 
 | Step | What happens | What to show (Katello's UI unless it says otherwise) |
 |---|---|---|
@@ -83,6 +51,8 @@ flowchart LR
 | 7. Remove the test host | Its host record in Katello, its certificate on the OpenVox server, and the VM. Step 7 writes the scenario's report. | The test VM gone, from Hosts and from the OpenVox server's certificates |
 
 ## The four scenarios
+
+![The four scenarios, and what they cost in time](../docs/diagrams/export/mde-release-demo-The-four-scenarios.svg)
 
 | Scenario | Steps | `just` | Workflow input |
 |---|---|---|---|
@@ -110,35 +80,12 @@ a NAT network of their own, `mde-demo` (192.168.150.0/24), whose DNS serves
 | `katello` (and `openvox`) | 192.168.150.10 | 4 vCPU, 16 GiB, 120 GiB | Katello 5.0 (deployed with foremanctl) and the OpenVox server 8.18 (Vox Pupuli's container, as a podman quadlet, port 8140) |
 | `mde-test` | 192.168.150.20 | 2 vCPU, 4 GiB, 20 GiB | Nothing but what Katello and the agent run give it: no default gateway, no vendor repository |
 
+![The local target](../docs/diagrams/export/mde-release-demo-Local.svg)
+
 **On Azure** (`DEMO_TARGET=azure`), in UK South, `stacks/mde-release-demo`, which Ansible applies
 through Terraform:
 
-```mermaid
-flowchart LR
-    runner["GitHub Actions runner,<br/>or a laptop through just"]
-
-    subgraph rg["rg-mrd-ldo-uks-dev-001"]
-        subgraph vnet["Virtual network 10.70.0.0/24"]
-            bastion["Bastion, Standard<br/>(the only public address in)"]
-            subgraph standing["Subnet standing"]
-                katello["katello<br/>Katello and the OpenVox server<br/>Standard_D4s_v5"]
-            end
-            subgraph test["Subnet test: no route out"]
-                mdetest["mde-test<br/>Standard_D2s_v5"]
-            end
-        end
-        kv["Key Vault<br/>SSH key and passwords"]
-        dns["Private DNS zone<br/>internal.libredevops.org"]
-        nat["NAT gateway<br/>(outbound only)"]
-    end
-
-    runner -->|"tunnels: 2210 to SSH, 8443 to HTTPS"| bastion
-    bastion --> katello
-    katello -->|"SSH, as the jump host"| mdetest
-    mdetest -->|"443 content, 8140 catalogues"| katello
-    katello --> nat
-    runner -.->|"the key, its IP let in for the read"| kv
-```
+![The Azure target](../docs/diagrams/export/mde-release-demo-Azure.svg)
 
 - The VMs have no public address. The runner (or a laptop) reaches Katello through `az network
   bastion tunnel` (local ports 2210 for SSH and 8443 for HTTPS, `azure.tunnels`), and the test host

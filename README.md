@@ -187,39 +187,23 @@ controllers only, which Azure refuses for that image when it creates the VM.
 
 ### How a release is tested
 
-One pipeline run does the testing; people read the report and decide. The draw.io version,
-[`docs/diagrams/mde-release-testing.drawio`](./docs/diagrams/mde-release-testing.drawio), has three
-pages: this concept, the Azure architecture, and one apply step by step with its timings. GitHub does
-not draw `.drawio` files: open it in [draw.io](https://app.diagrams.net) or the desktop app.
+One pipeline run does the testing; people read the report and decide. The diagrams are draw.io's,
+from [`docs/diagrams/mde-release-testing.drawio`](./docs/diagrams/mde-release-testing.drawio):
+`just diagrams` exports each page to [`docs/diagrams/export`](./docs/diagrams/export) as an SVG with
+the diagram embedded, which GitHub shows and draw.io still edits.
 
-```mermaid
-flowchart TB
-    trigger(["New mdatp release, or run by hand"]) --> gha["GitHub Actions: MDE RHEL offline VM - deploy"]
-    gha --> apply
+![Testing a Defender for Endpoint release, automatically](./docs/diagrams/export/mde-release-testing-Release-testing.svg)
 
-    subgraph apply["One terraform apply"]
-        direction LR
-        download["1 Download<br/>rpm_repo_download"] --> build["2 Build<br/>RHEL 7, 8 and 9 VMs,<br/>no route out"]
-        build --> open["3 Open<br/>bastion session"]
-        open --> install["4 Install<br/>python<br/>standalone_package_installer<br/>mde_linux"]
-        install --> test["5 Test<br/>mde_linux_checks"]
-        test --> report["6 Report<br/>test_results_report"]
-        report --> close["7 Close<br/>bastion deleted"]
-    end
+Purple steps are libre_devops Ansible roles, which Terraform runs through the bastion. What is in
+Azure:
 
-    apply --> results[("test-results artifact: HTML, JSON, JUnit, evidence")]
-    results --> review{"8 People review"}
-    review -->|"passed, or failures waived with a reason"| publish(["9 Approve and publish"])
-    review -->|"a real failure"| hold(["Hold the release"])
+![stacks/mde-rhel-offline: what is in Azure](./docs/diagrams/export/mde-release-testing-Azure-architecture.svg)
 
-    classDef role fill:#e1d5e7,stroke:#9673a6,color:#000
-    classDef people fill:#fff2cc,stroke:#d6b656,color:#000
-    class download,install,test,report role
-    class review,publish,hold people
-```
+One apply, step by step, with its timings:
 
-Purple steps are libre_devops Ansible roles, which Terraform runs through the bastion. The same run,
-as the runner sees it:
+![One apply, step by step](./docs/diagrams/export/mde-release-testing-One-apply--step-by-step.svg)
+
+The same run, as the runner sees it:
 
 ```mermaid
 sequenceDiagram
@@ -304,6 +288,8 @@ says how to run it, what each step shows, and how long each part takes: on Azure
 own work is 7 to 10 minutes of a scenario, the rest waiting on the platform and CI, and an estate
 that already has Satellite and Puppet servers runs only the release's steps. The diagrams are in
 [`docs/diagrams/mde-release-demo.drawio`](./docs/diagrams/mde-release-demo.drawio).
+
+![An mdatp release, from Microsoft to Prod](./docs/diagrams/export/mde-release-demo-The-release.svg)
 
 ## Developing
 
