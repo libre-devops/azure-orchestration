@@ -82,26 +82,6 @@
                  if (demo_bastion_state.stdout | default('') | trim) != 'Succeeded'
                  else ansible_failed_result.msg | default('Connecting failed.') }}
 
-# The release playbooks check Katello's certificate against its CA, which a job on a fresh machine
-# does not have yet: fetched from Katello, through the tunnel, whenever it is missing.
-- name: Read Katello's CA on Katello, when the control node lacks it
-  hosts: "{{ 'standing' if (demo_connect_enabled | default(true) | bool) else 'none' }}"
-  gather_facts: false
-  tasks:
-    - name: Read it
-      ansible.builtin.slurp:
-        src: /etc/pki/ca-trust/source/anchors/katello-server-ca.crt
-      register: demo_katello_ca
-      when: not (demo_cache_dir ~ '/katello-ca.crt') is ansible.builtin.file
-
-- name: Give the control node Katello's CA
-  hosts: "{{ 'localhost' if (demo_connect_enabled | default(true) | bool) else 'none' }}"
-  gather_facts: false
-  tasks:
-    - name: Fetch it and check it
-      ansible.builtin.include_tasks: tasks/katello_ca.yml
-      when: not (demo_cache_dir ~ '/katello-ca.crt') is ansible.builtin.file
-
 - name: Wait for SSH on the VMs
   hosts: >-
     {{ (demo_connect_roles | default(['standing', 'test_host']) | join(':'))
@@ -111,3 +91,32 @@
     - name: Wait for SSH, as the first boot finishes
       ansible.builtin.wait_for_connection:
         timeout: 900
+
+# The release playbooks check Katello's certificate against its CA, which a job on a fresh machine
+# does not have yet: fetched from Katello, through the tunnel, whenever it is missing. After the
+# wait for SSH, as a VM may still be booting, and skipped until Katello is installed (infra up
+# connects before it configures Katello).
+- name: Read Katello's CA on Katello, when the control node lacks it
+  hosts: "{{ 'standing' if (demo_connect_enabled | default(true) | bool) else 'none' }}"
+  gather_facts: false
+  tasks:
+    - name: Look for it
+      ansible.builtin.stat:
+        path: /etc/pki/ca-trust/source/anchors/katello-server-ca.crt
+        get_checksum: false
+      register: demo_katello_ca_file
+      when: not (demo_cache_dir ~ '/katello-ca.crt') is ansible.builtin.file
+
+    - name: Read it
+      ansible.builtin.slurp:
+        src: /etc/pki/ca-trust/source/anchors/katello-server-ca.crt
+      register: demo_katello_ca
+      when: demo_katello_ca_file.stat.exists | default(false)
+
+- name: Give the control node Katello's CA
+  hosts: "{{ 'localhost' if (demo_connect_enabled | default(true) | bool) else 'none' }}"
+  gather_facts: false
+  tasks:
+    - name: Fetch it and check it
+      ansible.builtin.include_tasks: tasks/katello_ca.yml
+      when: hostvars[groups['standing'][0]].demo_katello_ca.content is defined
