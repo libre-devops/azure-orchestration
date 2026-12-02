@@ -1,0 +1,70 @@
+---
+# Puts Katello's name in Windows' hosts file (demo_windows_hosts: present) or takes it out (absent),
+# so a browser on Windows reaches Katello's UI through WSL's localhost. Only an administrator can
+# write that file, so an elevated PowerShell writes it, and Windows asks first. Each line it adds
+# ends with a marker, so it only ever removes its own.
+#
+#   demo_windows_hosts           present or absent
+#   demo_windows_hosts_name      the name, such as katello.internal.libredevops.org
+#   demo_windows_hosts_file      the file: Windows' own by default (another path for a test)
+#   demo_windows_hosts_elevate   true by default; false writes it without asking (for a test)
+
+- name: Put Katello's name in Windows' hosts file, or take it out
+  vars:
+    demo_hosts_file: "{{ demo_windows_hosts_file | default('C:/Windows/System32/drivers/etc/hosts') }}"
+    demo_hosts_marker: "# mde-release-demo"
+    demo_hosts_line: "127.0.0.1 {{ demo_windows_hosts_name }} {{ demo_hosts_marker }}"
+    # Written back as it was read, with or without a byte order mark, so only the line changes.
+    demo_hosts_script: |
+      $p = '{{ demo_hosts_file }}'
+      $bytes = [IO.File]::ReadAllBytes($p)
+      $bom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
+      $lines = @([IO.File]::ReadAllLines($p) | Where-Object { -not $_.TrimEnd().EndsWith('{{ demo_hosts_marker }}') })
+      {% if demo_windows_hosts == 'present' %}
+      $lines += '{{ demo_hosts_line }}'
+      {% endif %}
+      [IO.File]::WriteAllLines($p, [string[]]$lines, (New-Object Text.UTF8Encoding($bom)))
+    demo_hosts_encoded: "{{ demo_hosts_script | b64encode(encoding='utf-16-le') }}"
+  block:
+    - name: Find Windows' hosts file from WSL
+      ansible.builtin.command:
+        argv: [wslpath, -u, "{{ demo_hosts_file }}"]
+      register: demo_hosts_path
+      changed_when: false
+
+    - name: Read Windows' hosts file
+      ansible.builtin.slurp:
+        src: "{{ demo_hosts_path.stdout }}"
+      register: demo_hosts_before
+
+    - name: Write Windows' hosts file through an elevated PowerShell (Windows asks for administrator rights)
+      ansible.builtin.command:
+        argv: >-
+          {{ ['powershell.exe', '-NoProfile', '-NonInteractive']
+             + (['-Command', "Start-Process -FilePath powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList "
+                 ~ "'-NoProfile','-NonInteractive','-EncodedCommand','" ~ demo_hosts_encoded ~ "'"]
+                if demo_windows_hosts_elevate | default(true) | bool else ['-EncodedCommand', demo_hosts_encoded]) }}
+      register: demo_hosts_write
+      changed_when: true
+      failed_when: false
+      when: >-
+        (demo_hosts_line in (demo_hosts_before.content | b64decode).splitlines() | map('trim') | list)
+        != (demo_windows_hosts == 'present')
+
+    - name: Read Windows' hosts file again
+      ansible.builtin.slurp:
+        src: "{{ demo_hosts_path.stdout }}"
+      register: demo_hosts_after
+
+    - name: Check Windows' hosts file is as asked
+      ansible.builtin.assert:
+        that:
+          - >-
+            (demo_hosts_line in (demo_hosts_after.content | b64decode).splitlines() | map('trim') | list)
+            == (demo_windows_hosts == 'present')
+        fail_msg: >-
+          Windows' hosts file ({{ demo_hosts_file }}) was not changed: {{ (demo_hosts_write.stderr | default('') | trim)
+          or 'administrator rights were not given' }}. {{ ('Add this line to it yourself, as an administrator: 127.0.0.1 '
+          ~ demo_windows_hosts_name) if demo_windows_hosts == 'present'
+          else ('Remove the line ending ' ~ demo_hosts_marker ~ ' from it yourself, as an administrator.') }}
+        quiet: true

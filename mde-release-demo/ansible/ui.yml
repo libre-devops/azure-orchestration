@@ -2,7 +2,9 @@
 # How to browse Katello's web UI. Locally, Linux reaches the libvirt network directly; from WSL,
 # Windows cannot, so this forwards a local port (demo_ui_port, 8443 by default) to Katello's 443 until
 # Ctrl+C. On Azure the bastion tunnel to Katello's HTTPS is already open (connect-azure.yml) and stays
-# open until the bastion closes. Foreman keeps the port in its redirects.
+# open until the bastion closes. Foreman keeps the port in its redirects. From WSL, Katello's name
+# goes into Windows' hosts file (Windows asks for administrator rights first), and
+# -e demo_ui_hosts=absent takes it out again (just ui-hosts-remove).
 - name: Connect to the target's VMs
   ansible.builtin.import_playbook: "connect-{{ demo_target }}.yml"
 
@@ -18,10 +20,23 @@
     demo_address: "{{ local.standing_ip if (demo_target == 'local' and not demo_wsl) else '127.0.0.1' }}"
     demo_url: "https://{{ demo_fqdn }}{{ (':' ~ demo_ui_port) if (demo_wsl or demo_target == 'azure') else '' }}"
   tasks:
+    - name: Put Katello's name in Windows' hosts file, or take it out
+      ansible.builtin.include_tasks: tasks/windows_hosts.yml
+      vars:
+        demo_windows_hosts: "{{ demo_ui_hosts | default('present') }}"
+        demo_windows_hosts_name: "{{ demo_fqdn }}"
+      when: demo_wsl
+
+    - name: Stop here when only taking the name out
+      ansible.builtin.meta: end_play
+      when: demo_ui_hosts | default('present') == 'absent'
+
     - name: Say where to browse
       ansible.builtin.debug:
         msg:
-          - "Hosts file ({{ demo_hosts_file }}), once: {{ demo_address }} {{ demo_fqdn }}"
+          - >-
+            {{ ("Windows' hosts file has " ~ demo_address ~ ' ' ~ demo_fqdn ~ ' (just ui-hosts-remove takes it out).') if demo_wsl
+               else ('Hosts file (' ~ demo_hosts_file ~ '), once: ' ~ demo_address ~ ' ' ~ demo_fqdn) }}
           - "Browse: {{ demo_url }}"
           - >-
             {{ ('Forwarding 127.0.0.1:' ~ demo_ui_port ~ ' to ' ~ local.standing_ip ~ ':443; Ctrl+C to stop.') if demo_forward

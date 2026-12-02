@@ -103,9 +103,13 @@ _watch workflow:
 bootstrap: demo-deps
     {{ demo_playbook }} {{ demo_ansible }}/bootstrap.yml
 
-# Show how to browse Katello's web UI (locally on WSL, forward port to it; Ctrl+C to stop; on Azure, through the bastion tunnel). Example: just ui 8443
+# Show how to browse Katello's web UI (locally on WSL, forward port to it; Ctrl+C to stop; on Azure, through the bastion tunnel). From WSL it puts Katello's name in Windows' hosts file, asking for administrator rights. Example: just ui 8443
 ui port="8443":
     {{ demo_playbook }} {{ demo_ansible }}/ui.yml -e 'demo_ui_local_port={{ port }}'
+
+# Take Katello's name out of Windows' hosts file again, which just ui put there from WSL.
+ui-hosts-remove:
+    {{ demo_playbook }} {{ demo_ansible }}/ui.yml -e demo_ui_hosts=absent -e demo_connect_enabled=false
 
 # Fetch Katello's CA, check it against the one on Katello, and show how to trust it.
 ca:
