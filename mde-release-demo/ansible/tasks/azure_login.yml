@@ -1,0 +1,47 @@
+---
+# In GitHub Actions, sign the Azure CLI in again with a fresh OIDC token from GitHub. azure/login
+# gives the CLI GitHub's token, which is valid for five minutes and which the CLI cannot renew, so
+# the first call needing a new Azure token after a long Terraform apply (the vault's, say) failed
+# with AADSTS700024, "Client assertion is not within its valid time range". Terraform asks GitHub
+# for its own tokens and is not affected. Outside GitHub Actions the CLI's own sign-in stands.
+- name: Sign the Azure CLI in again with a fresh token from GitHub
+  when: lookup('ansible.builtin.env', 'ACTIONS_ID_TOKEN_REQUEST_URL') | default('', true) | length > 0
+  block:
+    - name: Ask GitHub for an OIDC token for Azure
+      ansible.builtin.uri:
+        url: "{{ lookup('ansible.builtin.env', 'ACTIONS_ID_TOKEN_REQUEST_URL') }}&audience=api://AzureADTokenExchange"
+        headers:
+          Authorization: "Bearer {{ lookup('ansible.builtin.env', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN') }}"
+        return_content: true
+      register: demo_oidc
+      until: demo_oidc is succeeded
+      retries: 5
+      delay: 30
+      no_log: true
+
+    - name: Sign the Azure CLI in with it
+      ansible.builtin.command:
+        argv:
+          - az
+          - login
+          - --service-principal
+          - --username
+          - "{{ lookup('ansible.builtin.env', 'ARM_CLIENT_ID') }}"
+          - --tenant
+          - "{{ lookup('ansible.builtin.env', 'ARM_TENANT_ID') }}"
+          - --federated-token
+          - "{{ demo_oidc.json.value }}"
+          - --allow-no-subscriptions
+          - --output
+          - none
+      register: demo_az_login
+      changed_when: false
+      until: demo_az_login is succeeded
+      retries: 5
+      delay: 30
+      no_log: true
+
+    - name: Use the demo's subscription
+      ansible.builtin.command:
+        argv: [az, account, set, --subscription, "{{ lookup('ansible.builtin.env', 'ARM_SUBSCRIPTION_ID') }}"]
+      changed_when: false

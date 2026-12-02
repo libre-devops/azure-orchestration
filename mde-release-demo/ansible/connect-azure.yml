@@ -20,6 +20,9 @@
     - name: Connect
       when: demo_connect_enabled | default(true) | bool
       block:
+        - name: Renew the Azure CLI's sign-in in CI, as a Terraform apply may have outlasted it
+          ansible.builtin.include_tasks: tasks/azure_login.yml
+
         - name: Read the Azure CLI's subscription
           ansible.builtin.command:
             cmd: az account show --output json
