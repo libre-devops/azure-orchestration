@@ -300,8 +300,10 @@ with `MDE RHEL offline VM - destroy`. A failed local apply leaves its bastion to
 [`mde-release-demo`](./mde-release-demo) takes an `mdatp` release from packages.microsoft.com
 through Katello (for Satellite) to a test host an OpenVox server (for Puppet) manages, tests it and
 promotes it to Prod on approval, on a laptop or in Azure, with a report of every step. Its README
-says how long each part takes, and which parts an estate with Satellite and Puppet servers already
-has.
+says how to run it, what each step shows, and how long each part takes: on Azure the automation's
+own work is 7 to 10 minutes of a scenario, the rest waiting on the platform and CI, and an estate
+that already has Satellite and Puppet servers runs only the release's steps. The diagrams are in
+[`docs/diagrams/mde-release-demo.drawio`](./docs/diagrams/mde-release-demo.drawio).
 
 ## Developing
 
